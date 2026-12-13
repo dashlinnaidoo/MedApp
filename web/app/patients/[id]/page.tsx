@@ -1,5 +1,6 @@
 "use client";
 
+import Pill from "../../Pill";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -66,8 +67,8 @@ export default function PatientProfile() {
 
         <section className="card">
           <h2>Details</h2>
-          <p>Born {formatDate(p.date_of_birth)} · ID {p.id_number ?? "not captured"} ·
-            Contact by <span className="pill">{label(p.contact_channel)}</span></p>
+          <p>Born {formatDate(p.date_of_birth)}. ID number {p.id_number ?? "not captured"}.
+            Contact by <Pill s={p.contact_channel} /></p>
           {!edit ? (
             <>
               <table><tbody>
@@ -109,7 +110,7 @@ export default function PatientProfile() {
           <table><tbody>
             {appts.map((a) => (
               <tr key={a.id}><td>{formatDate(a.starts_at)} {formatTime(a.starts_at)}</td><td>{a.consultation_type}</td>
-                <td><span className="pill">{label(a.status)}</span></td><td><code>{a.reference}</code></td></tr>
+                <td><Pill s={a.status} /></td><td><code>{a.reference}</code></td></tr>
             ))}
           </tbody></table>
         </section>
@@ -120,7 +121,7 @@ export default function PatientProfile() {
             {consults.length === 0 && <p className="muted">No consultations yet.</p>}
             {consults.map((c) => (
               <div key={c.id} style={{ borderBottom: "1px solid var(--border)", padding: "0.5rem 0" }}>
-                <strong>{formatDate(c.created_at)}</strong> <span className="pill">{c.status}</span>{" "}
+                <strong>{formatDate(c.created_at)}</strong> <Pill s={c.status} />{" "}
                 {c.diagnoses.map((d) => `${d.code} ${d.description}`).join("; ")}
                 {c.symptoms && <p className="muted">{c.symptoms}</p>}
                 {c.prescriptions.length > 0 && <p>Rx: {c.prescriptions.map((r) => `${r.medicine} ${r.dose}`).join("; ")}</p>}
@@ -140,7 +141,7 @@ export default function PatientProfile() {
             <table><tbody>
               {invoices.map((i) => (
                 <tr key={i.id}><td>{i.number}</td><td>{formatDate(i.created_at)}</td><td>{rands(i.total_cents)}</td>
-                  <td>Balance {rands(i.balance_cents)}</td><td><span className="pill">{i.status}</span></td></tr>
+                  <td>Balance {rands(i.balance_cents)}</td><td><Pill s={i.status} /></td></tr>
               ))}
             </tbody></table>
             <Link href="/billing">Go to billing</Link>

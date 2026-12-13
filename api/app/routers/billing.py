@@ -1,5 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from .. import audit
 from ..billing import account_holder, next_invoice_number, paid_cents, to_out, total_cents
+from ..config import get_settings
 from ..db import get_db
 from ..models import (
     Invoice,
@@ -204,7 +206,8 @@ def set_claim_status(invoice_id: str, body: ClaimStatusIn, user: BillingStaff, d
 @router.get("/reports/cash-up", response_model=CashUpOut)
 def cash_up(user: Cashier, db: DB, day: date | None = None):
     """Daily cash-up: money received today by method."""
-    day = day or datetime.now(timezone.utc).date()
+    if day is None:  # "today" in the practice's time zone, not UTC
+        day = datetime.now(ZoneInfo(get_settings().practice_timezone)).date()
     start, end = day_bounds(datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc)
                             + timedelta(hours=12))
     pays = db.scalars(select(Payment).where(Payment.practice_id == user.practice_id,

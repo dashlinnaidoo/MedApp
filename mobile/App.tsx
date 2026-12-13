@@ -1,3 +1,8 @@
+import {
+  AtkinsonHyperlegible_400Regular,
+  AtkinsonHyperlegible_700Bold,
+  useFonts,
+} from "@expo-google-fonts/atkinson-hyperlegible";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Platform, SafeAreaView } from "react-native";
@@ -8,12 +13,13 @@ import DoctorSignIn from "./src/screens/DoctorSignIn";
 import PatientHome from "./src/screens/PatientHome";
 import PatientSignIn from "./src/screens/PatientSignIn";
 import RoleChoice from "./src/screens/RoleChoice";
-import { s } from "./src/ui";
+import { c, s } from "./src/ui";
 
 export default function App() {
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<Mode | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [fontsLoaded] = useFonts({ AtkinsonHyperlegible_400Regular, AtkinsonHyperlegible_700Bold });
 
   // Reopen where the user left off: same mode, still signed in if the token is valid.
   useEffect(() => {
@@ -57,7 +63,7 @@ export default function App() {
     setMode(null);
   }, [mode, token]);
 
-  if (!ready) return <ActivityIndicator style={{ flex: 1 }} size="large" />;
+  if (!ready || !fontsLoaded) return <ActivityIndicator style={{ flex: 1 }} size="large" color={c.jacaranda} />;
 
   let screen;
   if (!mode) screen = <RoleChoice onChoose={choose} />;

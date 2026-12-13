@@ -29,20 +29,30 @@ export default function StaffLogin() {
   }
 
   return (
-    <main style={{ maxWidth: 420 }}>
-      <h1>MediFlow Practice</h1>
-      <p className="muted">Staff sign-in</p>
-      <form className="card" onSubmit={submit}>
-        <label htmlFor="email">Email</label>
-        <input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <label htmlFor="password">Password</label>
-        <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        <label htmlFor="mfa">Authenticator code (if enabled)</label>
-        <input id="mfa" inputMode="numeric" value={mfa} onChange={(e) => setMfa(e.target.value)} />
-        {error && <p className="error">{error}</p>}
-        <p><button type="submit">Sign in</button></p>
-      </form>
-      <p className="muted">Patients: use the <a href="/portal">patient portal</a> or the MediFlow app.</p>
-    </main>
+    <div className="auth">
+      <aside>
+        <div className="brand" style={{ fontWeight: 700, fontSize: "1.2rem" }}>MediFlow</div>
+        <div>
+          <h1>Your practice, one calm screen.</h1>
+          <p>Bookings, the waiting room, consultations and billing in one place, with the patient&apos;s
+            history in front of you.</p>
+        </div>
+        <p style={{ fontSize: "0.95rem" }}>Patients sign in on the <a href="/portal" style={{ color: "#fff" }}>patient portal</a> or
+          the MediFlow phone app.</p>
+      </aside>
+      <section>
+        <form onSubmit={submit}>
+          <h2 style={{ fontSize: "1.6rem" }}>Staff sign-in</h2>
+          <label htmlFor="email">Work email</label>
+          <input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <label htmlFor="password">Password</label>
+          <input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <label htmlFor="mfa">Authenticator code <span className="muted" style={{ fontWeight: 400 }}>(only if you turned it on)</span></label>
+          <input id="mfa" inputMode="numeric" value={mfa} onChange={(e) => setMfa(e.target.value)} />
+          {error && <p className="error">{error}</p>}
+          <p><button type="submit" style={{ width: "100%" }}>Sign in</button></p>
+        </form>
+      </section>
+    </div>
   );
 }

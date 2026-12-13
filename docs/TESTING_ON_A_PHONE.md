@@ -41,15 +41,21 @@ A QR code appears in the terminal.
 2. Enter the demo patient number **082 000 0001** and tap *Send me a code*.
 3. The 6-digit code pops up as a **notification** on the phone and fills itself in. Tap *Sign in*.
    (It's also printed in the API window, in case notifications are turned off.)
-4. Try booking an appointment for a weekday. It appears in the practice web app at
-   http://localhost:3000/reception straight away.
+4. You're Sarah Naidoo. The purple ticket shows your next visit and its check-in code.
+5. Tap *Book*, choose *Lily* (Sarah's daughter) or yourself, a doctor, a day and a time. It appears
+   in the practice web app at http://localhost:3000/reception straight away.
+6. Try *Cancel* on a visit, *My details* to change your medical aid, and the account balance.
+   Other patients: `082 000 0003` Thabo, `082 000 0004` Maria, `082 000 0005` Nomsa.
 
 **As a doctor or nurse**
-1. Sign in with `doctor@demo.test` (or `nurse@demo.test`) and password `demo-password-123`.
-2. You see today's appointments and the live waiting room. Check a patient in on the web app
-   and watch them appear on the phone.
-3. Tap a patient for their allergies, chronic conditions and recent visits, and *Call patient in*.
-   Consultation notes are written on the practice web app.
+1. Sign in with `doctor@demo.test` (Dr Priya Patel), `doctor2@demo.test` (Dr Sipho Dlamini) or
+   `nurse@demo.test` (Sister Anna van Wyk). The password is `demo-password-123`.
+2. You see the patient flow (still to arrive, waiting, with nurse, with doctor, seen), the live
+   waiting room and your appointments. Check a patient in on the web app and watch them appear.
+3. Tap a patient for their allergies, chronic conditions and recent visits.
+4. Tap *Open consultation*. A doctor records vitals, symptoms, examination, ICD-10 diagnoses,
+   prescriptions, sick note days, follow-up and billing items, then signs. A nurse records vitals
+   and symptoms. Signing sends a draft invoice to billing.
 
 To switch between patient and doctor, sign out; the app goes back to the first screen.
 
@@ -80,7 +86,7 @@ Code changes reload on the phone automatically when you save.
 | QR code doesn't connect | Run `npx expo start --tunnel`. The API still needs to be reachable as above. |
 | Expo Go says the project's SDK version isn't supported | Update Expo Go from the store. If it still doesn't match, make a development build: `npx eas-cli build --profile development --platform android` and install that instead. |
 | "Code is wrong or has expired" | Use the newest code in the API window. Codes last 10 minutes and lock after 5 wrong tries. |
-| No open times | The demo doctor works Monday to Friday, 08:00 to 17:00. Pick a weekday. |
+| No open times | Dr Patel works weekdays 08:00 to 17:00. Dr Dlamini works weekday mornings and Saturday 08:00 to 12:00. |
 
 ## Installing a real build (without Expo Go)
 

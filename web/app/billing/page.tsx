@@ -1,5 +1,6 @@
 "use client";
 
+import Pill from "../Pill";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import StaffNav from "../StaffNav";
@@ -108,7 +109,7 @@ function InvoiceRow({ inv, expanded, isBilling, role, onToggle, act }: {
         <td>{formatDate(inv.created_at)}</td>
         <td>{rands(inv.total_cents)}</td>
         <td>Balance {rands(inv.balance_cents)}</td>
-        <td><span className="pill">{inv.status}</span> <span className="pill">claim: {label(inv.claim_status)}</span></td>
+        <td><Pill s={inv.status} /> <Pill s={inv.claim_status} prefix="Claim: " /></td>
       </tr>
       {expanded && (
         <tr><td colSpan={6}>
@@ -117,7 +118,7 @@ function InvoiceRow({ inv, expanded, isBilling, role, onToggle, act }: {
             {inv.lines.map((l, i) => <tr key={i}><td>{l.code}</td><td>{l.description}</td><td>× {l.quantity}</td>
               <td>{rands(l.unit_cents * l.quantity)}</td></tr>)}
           </tbody></table>
-          <p>Estimated medical aid portion {rands(inv.medical_aid_estimate_cents)} · estimated patient portion{" "}
+          <p>Estimated medical aid portion {rands(inv.medical_aid_estimate_cents)}, estimated patient portion{" "}
             {rands(inv.patient_estimate_cents)} <span className="muted">(estimates until the medical aid responds)</span></p>
           {inv.payments.map((p) => <p key={p.id} className="muted">Paid {rands(p.amount_cents)} by {label(p.method)}
             {p.reference ? ` (${p.reference})` : ""} on {formatDate(p.received_at)}</p>)}

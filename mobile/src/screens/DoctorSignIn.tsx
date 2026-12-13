@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { ScrollView, Text, TextInput } from "react-native";
+import { ScrollView, Text } from "react-native";
 import { api, type Staff } from "../api";
-import { Button, s } from "../ui";
+import { Button, Field, Header, s } from "../ui";
 
 const CLINICAL = ["doctor", "nurse"];
 
@@ -12,10 +12,11 @@ export default function DoctorSignIn({ onSignedIn, onBack }: {
   const [password, setPassword] = useState("");
   const [mfa, setMfa] = useState("");
   const [needMfa, setNeedMfa] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   async function signIn() {
-    setError("");
+    setError(""); setBusy(true);
     try {
       const { access_token } = await api<{ access_token: string }>("/auth/login", {
         method: "POST",
@@ -23,7 +24,7 @@ export default function DoctorSignIn({ onSignedIn, onBack }: {
       });
       const me = await api<Staff>("/auth/me", {}, access_token);
       if (!CLINICAL.includes(me.role)) {
-        setError("The phone app is for doctors and nurses. Other staff please use the practice web app.");
+        setError("The phone app is for doctors and nurses. Reception, billing and managers use the practice web app.");
         return;
       }
       onSignedIn(access_token);
@@ -31,29 +32,22 @@ export default function DoctorSignIn({ onSignedIn, onBack }: {
       const msg = (e as Error).message;
       if (msg.includes("MFA")) setNeedMfa(true);
       setError(msg);
-    }
+    } finally { setBusy(false); }
   }
 
   return (
     <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
-      <Text style={s.brand}>MediFlow · Doctors and nurses</Text>
-      <Text style={s.h1}>Staff sign-in</Text>
-      <Text style={s.label}>Email</Text>
-      <TextInput style={s.input} keyboardType="email-address" autoCapitalize="none" autoComplete="email"
-        value={email} onChangeText={setEmail} accessibilityLabel="Email" />
-      <Text style={s.label}>Password</Text>
-      <TextInput style={s.input} secureTextEntry value={password} onChangeText={setPassword}
-        accessibilityLabel="Password" autoComplete="password" />
+      <Header eyebrow="MediFlow for clinicians" title="Staff sign-in" />
+      <Field label="Work email" keyboardType="email-address" autoCapitalize="none" autoComplete="email"
+        value={email} onChangeText={setEmail} placeholder="doctor@demo.test" />
+      <Field label="Password" secureTextEntry value={password} onChangeText={setPassword} autoComplete="password" />
       {needMfa && (
-        <>
-          <Text style={s.label}>Authenticator app code</Text>
-          <TextInput style={s.input} keyboardType="number-pad" maxLength={6} value={mfa} onChangeText={setMfa}
-            accessibilityLabel="Authenticator code" />
-        </>
+        <Field label="Code from your authenticator app" keyboardType="number-pad" maxLength={6}
+          value={mfa} onChangeText={setMfa} />
       )}
       {!!error && <Text style={s.error}>{error}</Text>}
-      <Button title="Sign in" onPress={signIn} disabled={!email || !password} />
-      <Button title="Back" variant="secondary" onPress={onBack} />
+      <Button title={busy ? "Signing in…" : "Sign in"} onPress={signIn} disabled={!email || !password || busy} />
+      <Button title="Back" variant="quiet" onPress={onBack} />
     </ScrollView>
   );
 }

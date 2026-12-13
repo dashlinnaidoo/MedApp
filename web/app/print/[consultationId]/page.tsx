@@ -34,7 +34,7 @@ export default function PrintDocuments() {
   const header = (
     <div style={{ borderBottom: "2px solid var(--brand)", marginBottom: "1.5rem" }}>
       <h2 style={{ margin: 0 }}>{practice.name}</h2>
-      <p className="muted">Practice no. {practice.bhf_practice_number ?? "—"} · {c.practitioner_name}</p>
+      <p className="muted">Practice no. {practice.bhf_practice_number ?? "not set"}. {c.practitioner_name}</p>
     </div>
   );
   const sig = (
@@ -63,7 +63,7 @@ export default function PrintDocuments() {
         {doc === "summary" && (
           <>
             <h3>Consultation summary</h3>
-            <p><strong>Patient:</strong> {p.first_name} {p.last_name} · born {formatDate(p.date_of_birth)}</p>
+            <p><strong>Patient:</strong> {p.first_name} {p.last_name}, born {formatDate(p.date_of_birth)}</p>
             <p><strong>Date:</strong> {today}</p>
             <p><strong>Diagnosis:</strong> {c.diagnoses.map((d) => `${d.description} (${d.code})`).join("; ")}</p>
             {c.treatment_plan && <p><strong>Treatment:</strong> {c.treatment_plan}</p>}
@@ -73,7 +73,7 @@ export default function PrintDocuments() {
         {doc === "prescription" && (
           <>
             <h3>Prescription</h3>
-            <p><strong>Patient:</strong> {p.first_name} {p.last_name} · ID {p.id_number ?? "—"} · born {formatDate(p.date_of_birth)}</p>
+            <p><strong>Patient:</strong> {p.first_name} {p.last_name}, ID {p.id_number ?? "not captured"}, born {formatDate(p.date_of_birth)}</p>
             {p.allergies.length > 0 && <p><strong>Allergies:</strong> {p.allergies.join(", ")}</p>}
             <ol>
               {c.prescriptions.map((r, i) => <li key={i}><strong>{r.medicine}</strong> — {r.dose} {r.instructions}</li>)}

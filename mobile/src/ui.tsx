@@ -1,37 +1,144 @@
-import { Pressable, StyleSheet, Text } from "react-native";
+import type { ReactNode } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 
-// Designed for elderly patients too: large text and buttons, plain words,
-// and system font scaling is left on so phone accessibility settings apply.
+/*
+ * MediFlow visual language (shared with the web app).
+ *
+ * Typeface: Atkinson Hyperlegible, designed by the Braille Institute for low-vision
+ * readers. Many patients are elderly, and clinicians read it at a glance.
+ * Colour: Jacaranda purple (the trees that line Pretoria's streets) is the one
+ * bold colour, used for actions and the check-in code. Status colours carry
+ * meaning only: amber waiting, blue with a clinician, green done, red alerts.
+ * System font scaling stays on, so phone accessibility settings apply.
+ */
+
+export const c = {
+  ink: "#1F2433",
+  muted: "#5A6172",
+  paper: "#F4F5F7",
+  surface: "#FFFFFF",
+  line: "#DADDE3",
+  jacaranda: "#5B3F99",
+  jacarandaTint: "#EEE9F7",
+  waiting: "#9A6412",
+  waitingTint: "#FDF3E1",
+  withClinician: "#2459A6",
+  withClinicianTint: "#E7EFFA",
+  done: "#25704A",
+  doneTint: "#E5F3EB",
+  alert: "#B42318",
+  alertTint: "#FDECEA",
+};
+
+export const f = {
+  regular: "AtkinsonHyperlegible_400Regular",
+  bold: "AtkinsonHyperlegible_700Bold",
+};
+
+export const STATUS: Record<string, { label: string; fg: string; bg: string }> = {
+  booked: { label: "Booked", fg: c.muted, bg: c.paper },
+  confirmed: { label: "Confirmed", fg: c.muted, bg: c.paper },
+  checked_in: { label: "Waiting", fg: c.waiting, bg: c.waitingTint },
+  with_nurse: { label: "With nurse", fg: c.withClinician, bg: c.withClinicianTint },
+  with_doctor: { label: "With doctor", fg: c.withClinician, bg: c.withClinicianTint },
+  completed: { label: "Seen", fg: c.done, bg: c.doneTint },
+  cancelled: { label: "Cancelled", fg: c.muted, bg: c.paper },
+  no_show: { label: "Didn't arrive", fg: c.alert, bg: c.alertTint },
+};
+
+export function StatusPill({ status }: { status: string }) {
+  const st = STATUS[status] ?? { label: status, fg: c.muted, bg: c.paper };
+  return (
+    <View style={[s.pill, { backgroundColor: st.bg }]}>
+      <Text style={[s.pillText, { color: st.fg }]}>{st.label}</Text>
+    </View>
+  );
+}
+
+type Variant = "primary" | "secondary" | "quiet" | "danger";
 
 export function Button({ title, onPress, disabled, variant = "primary" }: {
-  title: string; onPress: () => void; disabled?: boolean; variant?: "primary" | "secondary";
+  title: string; onPress: () => void; disabled?: boolean; variant?: Variant;
 }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
-      style={[s.button, variant === "secondary" && s.buttonSecondary, disabled && { opacity: 0.5 }]}>
-      <Text style={[s.buttonText, variant === "secondary" && { color: "#1b1f24" }]}>{title}</Text>
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!disabled }}
+      onPress={onPress} disabled={disabled}
+      style={({ pressed }) => [s.button, s[`btn_${variant}`], disabled && { opacity: 0.45 },
+        pressed && { opacity: 0.8 }]}>
+      <Text style={[s.buttonText, s[`btnText_${variant}`]]}>{title}</Text>
     </Pressable>
   );
 }
 
+export function Field({ label, hint, ...input }: TextInputProps & { label: string; hint?: string }) {
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={s.label}>{label}</Text>
+      <TextInput placeholderTextColor={c.muted} accessibilityLabel={label} {...input}
+        style={[s.input, input.multiline && { minHeight: 96, textAlignVertical: "top" }]} />
+      {!!hint && <Text style={s.small}>{hint}</Text>}
+    </View>
+  );
+}
+
+export function Section({ title, children, tone }: { title?: string; children: ReactNode; tone?: "alert" }) {
+  return (
+    <View style={[s.section, tone === "alert" && { backgroundColor: c.alertTint, borderColor: "#F3C3BE" }]}>
+      {!!title && <Text style={[s.h3, tone === "alert" && { color: c.alert }]}>{title}</Text>}
+      {children}
+    </View>
+  );
+}
+
+export function Header({ eyebrow, title, subtitle }: { eyebrow?: string; title: string; subtitle?: string }) {
+  return (
+    <View style={{ gap: 4, marginBottom: 8 }}>
+      {!!eyebrow && <Text style={s.brand}>{eyebrow}</Text>}
+      <Text style={s.h1}>{title}</Text>
+      {!!subtitle && <Text style={s.muted}>{subtitle}</Text>}
+    </View>
+  );
+}
+
 export const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#f6f7f9" },
-  pad: { padding: 24, gap: 12 },
-  brand: { color: "#0f6e6e", fontWeight: "700", fontSize: 18 },
-  h1: { fontSize: 30, fontWeight: "700", color: "#1b1f24" },
-  h2: { fontSize: 22, fontWeight: "600", marginTop: 8 },
-  label: { fontSize: 18, fontWeight: "600", marginTop: 8 },
-  body: { fontSize: 18, color: "#1b1f24" },
-  big: { fontSize: 22, fontWeight: "600" },
-  code: { fontWeight: "700", letterSpacing: 2 },
-  error: { color: "#b42318", fontSize: 18 },
-  input: { backgroundColor: "#fff", borderWidth: 1, borderColor: "#dde2e8", borderRadius: 8,
-    padding: 14, fontSize: 22 },
-  card: { backgroundColor: "#fff", borderRadius: 12, padding: 16, gap: 8, borderWidth: 1, borderColor: "#dde2e8" },
-  button: { backgroundColor: "#0f6e6e", borderRadius: 10, paddingVertical: 16, alignItems: "center", minHeight: 56 },
-  buttonSecondary: { backgroundColor: "#e8eef0" },
-  dayChip: { backgroundColor: "#fff", borderWidth: 1, borderColor: "#dde2e8", borderRadius: 10,
-    paddingVertical: 10, paddingHorizontal: 14, alignItems: "center", minWidth: 64 },
-  dayChipOn: { backgroundColor: "#0f6e6e", borderColor: "#0f6e6e" },
-  buttonText: { color: "#fff", fontSize: 20, fontWeight: "600" },
+  screen: { flex: 1, backgroundColor: c.paper },
+  pad: { padding: 20, paddingBottom: 48, gap: 14 },
+  brand: { fontFamily: f.bold, color: c.jacaranda, fontSize: 16 },
+  h1: { fontFamily: f.bold, fontSize: 31, lineHeight: 38, color: c.ink },
+  h2: { fontFamily: f.bold, fontSize: 22, color: c.ink, marginTop: 12 },
+  h3: { fontFamily: f.bold, fontSize: 19, color: c.ink },
+  label: { fontFamily: f.bold, fontSize: 17, color: c.ink },
+  body: { fontFamily: f.regular, fontSize: 18, lineHeight: 26, color: c.ink },
+  bold: { fontFamily: f.bold, fontSize: 18, lineHeight: 26, color: c.ink },
+  muted: { fontFamily: f.regular, fontSize: 17, lineHeight: 24, color: c.muted },
+  small: { fontFamily: f.regular, fontSize: 15, color: c.muted },
+  big: { fontFamily: f.bold, fontSize: 22, color: c.ink },
+  code: { fontFamily: f.bold, letterSpacing: 3 },
+  error: { fontFamily: f.regular, color: c.alert, fontSize: 17 },
+  input: { fontFamily: f.regular, backgroundColor: c.surface, borderWidth: 1.5, borderColor: c.line,
+    borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, fontSize: 20, color: c.ink },
+  section: { backgroundColor: c.surface, borderRadius: 14, padding: 16, gap: 10, borderWidth: 1, borderColor: c.line },
+  row: { flexDirection: "row", alignItems: "center", gap: 10 },
+  listItem: { backgroundColor: c.surface, borderRadius: 12, padding: 14, gap: 4, borderWidth: 1, borderColor: c.line,
+    borderLeftWidth: 5 },
+  pill: { alignSelf: "flex-start", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
+  pillText: { fontFamily: f.bold, fontSize: 14 },
+  button: { borderRadius: 12, paddingVertical: 15, paddingHorizontal: 18, alignItems: "center", minHeight: 54,
+    justifyContent: "center" },
+  btn_primary: { backgroundColor: c.jacaranda },
+  btn_secondary: { backgroundColor: c.surface, borderWidth: 1.5, borderColor: c.jacaranda },
+  btn_quiet: { backgroundColor: "transparent" },
+  btn_danger: { backgroundColor: c.surface, borderWidth: 1.5, borderColor: c.alert },
+  buttonText: { fontFamily: f.bold, fontSize: 19 },
+  btnText_primary: { color: "#fff" },
+  btnText_secondary: { color: c.jacaranda },
+  btnText_quiet: { color: c.jacaranda, textDecorationLine: "underline" },
+  btnText_danger: { color: c.alert },
+  chip: { backgroundColor: c.surface, borderWidth: 1.5, borderColor: c.line, borderRadius: 12,
+    paddingVertical: 10, paddingHorizontal: 14, alignItems: "center", minWidth: 66 },
+  chipOn: { backgroundColor: c.jacaranda, borderColor: c.jacaranda },
+  ticket: { backgroundColor: c.jacaranda, borderRadius: 18, padding: 20, gap: 6 },
+  ticketText: { fontFamily: f.regular, color: "#E9E2F6", fontSize: 17 },
+  ticketBig: { fontFamily: f.bold, color: "#fff", fontSize: 24 },
+  ticketCode: { fontFamily: f.bold, color: "#fff", fontSize: 40, letterSpacing: 8 },
 });

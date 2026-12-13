@@ -39,3 +39,6 @@ ignore = ["B008", "B904"]
 
 [tool.setuptools.package-data]
 app = ["data/*.json"]
+
+[tool.ruff.lint.per-file-ignores]
+"app/seed.py" = ["E501"]

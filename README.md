@@ -71,7 +71,9 @@ pip install -e ".[dev]"
 python -m app.seed
 uvicorn app.main:app --reload --host 0.0.0.0
 ```
-`python -m app.seed` creates a demo practice with made-up patients. Without a `.env` file the
+`python -m app.seed` creates the demo practice, Jacaranda Family Practice, with made-up patients
+and a busy day already under way. Run `python -m app.seed --reset` at any time to wipe the demo
+data and start again (do this once after updating from an older version). Without a `.env` file the
 API uses a local SQLite file, which is fine for trying it out. To use PostgreSQL instead, see
 [Using PostgreSQL](#using-postgresql). API docs open at http://localhost:8000/docs.
 
@@ -82,28 +84,33 @@ copy .env.example .env.local
 npm install
 npm run dev
 ```
-Open http://localhost:3000 and sign in. Every demo account uses the password `demo-password-123`:
+Open http://localhost:3000 and sign in. The full list of demo logins, and what to try with each,
+is in [docs/DEMO_LOGINS.md](docs/DEMO_LOGINS.md). Every staff account uses the password `demo-password-123`:
 
-| Role | Email |
-|---|---|
-| Receptionist | reception@demo.test |
-| Doctor | doctor@demo.test |
-| Nurse | nurse@demo.test |
-| Billing | billing@demo.test |
-| Practice manager | manager@demo.test |
+| Role | Email | Name |
+|---|---|---|
+| Reception | reception@demo.test | Thandi Mokoena |
+| Doctor | doctor@demo.test | Dr Priya Patel |
+| Doctor | doctor2@demo.test | Dr Sipho Dlamini |
+| Nurse | nurse@demo.test | Sister Anna van Wyk |
+| Billing | billing@demo.test | Lerato Khumalo |
+| Practice manager | manager@demo.test | Johan Botha |
+
+Patients sign in with a cellphone number on the phone app or at http://localhost:3000/portal.
+In development the 6-digit code is shown on screen (and as a phone notification), so no SMS is needed:
+`082 000 0001` Sarah Naidoo (also books for her daughter Lily), `082 000 0003` Thabo Nkosi,
+`082 000 0004` Maria Fourie, `082 000 0005` Nomsa Zulu.
 
 **Window 3: the patient app.** See [docs/TESTING_ON_A_PHONE.md](docs/TESTING_ON_A_PHONE.md).
 
-### Try a full visit
-1. As **reception**: on *Today*, click *Check in* for Sarah. Or open *Kiosk* and check Joseph in
-   with ID `4809020000000` and birth date `1948-09-02`.
-2. As **doctor** (use a private browser window): click *Consult* next to Sarah, add vitals, search
-   "hypertension" for the diagnosis, add a prescription and the `0190` billing item, then *Sign and finish*.
-   Open *Print documents* for the prescription and sick note.
-3. As **billing**: approve the draft invoice under *To approve*, record a payment under
-   *Outstanding*, then check *Cash-up & reports*.
-4. As **patient**: open http://localhost:3000/portal and sign in with `082 000 0001`. The SMS code is
-   printed in the API window (no real SMS is sent in development).
+### Design
+The look follows the guidance in Anthropic's public
+[frontend-design skill](https://github.com/anthropics/skills/tree/main/skills/frontend-design):
+one committed direction instead of a generic template. The typeface is Atkinson Hyperlegible, made
+by the Braille Institute for low-vision readers. Jacaranda purple is the only bold colour, used for
+actions and the patient's check-in code ticket. Status colours carry meaning only: amber waiting,
+blue with a clinician, green seen, red alerts. The phone app (`mobile/src/ui.tsx`) and the web app
+(`web/app/globals.css`) share the same palette.
 
 ### Send appointment reminders
 ```powershell

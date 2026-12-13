@@ -1,19 +1,28 @@
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import type { Mode } from "../api";
-import { Button, s } from "../ui";
+import { c, s } from "../ui";
+
+function Choice({ title, text, onPress }: { title: string; text: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress}
+      style={({ pressed }) => [s.section, { borderWidth: 1.5, borderColor: pressed ? c.jacaranda : c.line, padding: 20 }]}>
+      <Text style={[s.h2, { marginTop: 0, color: c.jacaranda }]}>{title}</Text>
+      <Text style={s.muted}>{text}</Text>
+    </Pressable>
+  );
+}
 
 export default function RoleChoice({ onChoose }: { onChoose: (m: Mode) => void }) {
   return (
-    <View style={[s.pad, { flex: 1, justifyContent: "center" }]}>
-      <Text style={s.brand}>MediFlow</Text>
-      <Text style={s.h1}>Welcome</Text>
-      <Text style={s.body}>Who is using the app?</Text>
-      <View style={{ height: 12 }} />
-      <Button title="I'm a patient" onPress={() => onChoose("patient")} />
-      <Text style={[s.body, { color: "#5b6573" }]}>Book appointments, see your account and manage your family.</Text>
-      <View style={{ height: 12 }} />
-      <Button title="I'm a doctor or nurse" variant="secondary" onPress={() => onChoose("doctor")} />
-      <Text style={[s.body, { color: "#5b6573" }]}>See today's patients and the waiting room.</Text>
+    <View style={[s.pad, { flex: 1, justifyContent: "center", gap: 16 }]}>
+      <View style={{ gap: 6, marginBottom: 12 }}>
+        <Text style={s.brand}>MediFlow</Text>
+        <Text style={s.h1}>Who&apos;s using this phone?</Text>
+      </View>
+      <Choice title="I'm a patient" onPress={() => onChoose("patient")}
+        text="Book and change appointments, check in, and see your account and your family's." />
+      <Choice title="I work at the practice" onPress={() => onChoose("doctor")}
+        text="Doctors and nurses: today's patients, the waiting room and consultation notes." />
     </View>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import Pill from "../../Pill";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -87,14 +88,14 @@ export default function ConsultationScreen() {
         <div className="row">
           <h1>{patient ? `${patient.first_name} ${patient.last_name}` : "Consultation"}</h1>
           <span className="row" style={{ flex: "0 0 auto" }}>
-            <span className="pill">{c.status} · v{c.version}</span>
+            <Pill s={c.status} /> <span className="muted">version {c.version}</span>
             {patient && <Link href={`/patients/${patient.id}`}>History</Link>}
             <Link href={`/print/${c.id}`}>Print documents</Link>
           </span>
         </div>
         {patient && (
-          <p className="muted">Born {formatDate(patient.date_of_birth)} · {patient.medical_aid_scheme ?? "Private"}
-            {patient.chronic_conditions.length > 0 && ` · Chronic: ${patient.chronic_conditions.join(", ")}`}</p>
+          <p className="muted">Born {formatDate(patient.date_of_birth)}. Medical aid: {patient.medical_aid_scheme ?? "none, private patient"}.
+            {patient.chronic_conditions.length > 0 && ` Chronic conditions: ${patient.chronic_conditions.join(", ")}.`}</p>
         )}
         {patient && patient.allergies.length > 0 && (
           <p className="alert"><strong>Allergies:</strong> {patient.allergies.join(", ")}</p>

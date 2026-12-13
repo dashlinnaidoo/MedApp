@@ -106,5 +106,19 @@ export function formatDate(iso: string) {
 }
 
 export function label(s: string) {
-  return s.replaceAll("_", " ");
+  return nice(s);
+}
+
+const NICE: Record<string, string> = {
+  receptionist: "Reception", doctor: "Doctor", nurse: "Nurse", billing_admin: "Billing",
+  practice_manager: "Practice manager", system_admin: "System admin",
+  checked_in: "Waiting", with_nurse: "With nurse", with_doctor: "With doctor", completed: "Seen",
+  no_show: "Didn't arrive", patient_app: "Phone app", patient_web: "Web portal", walk_in: "Walk-in",
+  sms: "SMS", app: "App", whatsapp: "WhatsApp", in_person: "In person", proxy: "Family member",
+};
+
+/** Human wording for enum values (roles, statuses, channels). */
+export function nice(s: string) {
+  const t = NICE[s] ?? s.replaceAll("_", " ");
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }

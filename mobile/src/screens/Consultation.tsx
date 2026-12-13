@@ -1,0 +1,191 @@
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { api, type Appointment } from "../api";
+import { Button, Field, Header, Section, c, s } from "../ui";
+
+type Code = { code: string; description: string };
+type Tariff = { code: string; description: string; amount_cents: number };
+type Rx = { medicine: string; dose: string; instructions: string };
+type Consult = {
+  id: string; status: "draft" | "signed"; version: number; patient_id: string;
+  vitals: Record<string, number | null>; symptoms: string; examination: string;
+  diagnoses: Code[]; procedures: { code: string; description: string; quantity: number }[];
+  treatment_plan: string; prescriptions: Rx[]; follow_up: string; sick_note_days: number | null;
+};
+
+const VITALS: [string, string][] = [
+  ["bp_systolic", "BP systolic"], ["bp_diastolic", "BP diastolic"], ["pulse", "Pulse"],
+  ["temperature_c", "Temp °C"], ["spo2", "Oxygen %"], ["resp_rate", "Breaths/min"],
+  ["weight_kg", "Weight kg"], ["glucose_mmol", "Glucose mmol/L"],
+];
+const DOCTOR_FIELDS = ["vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan",
+  "prescriptions", "follow_up", "sick_note_days"] as const;
+
+export default function Consultation({ token, appointment, role, onBack }: {
+  token: string; appointment: Appointment; role: string; onBack: () => void;
+}) {
+  const [saved, setSaved] = useState<Consult | null>(null);
+  const [d, setD] = useState<Consult | null>(null);
+  const [vitalsText, setVitalsText] = useState<Record<string, string>>({});
+  const [tariffs, setTariffs] = useState<Tariff[]>([]);
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<Code[]>([]);
+  const [reason, setReason] = useState("");
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  const isDoctor = role === "doctor";
+
+  useEffect(() => {
+    api<Consult>("/consultations", { method: "POST", body: JSON.stringify({ appointment_id: appointment.id }) }, token)
+      .then((x) => { setSaved(x); setD(x); setVitalsText(Object.fromEntries(Object.entries(x.vitals).map(([k, v]) => [k, v == null ? "" : String(v)]))); })
+      .catch((e) => setError(e.message));
+    if (isDoctor) api<Tariff[]>("/tariffs", {}, token).then(setTariffs).catch(() => {});
+  }, [appointment.id, token, isDoctor]);
+
+  useEffect(() => {
+    if (q.trim().length < 2) { setHits([]); return; }
+    const t = setTimeout(() => api<Code[]>(`/icd10?q=${encodeURIComponent(q)}`, {}, token).then(setHits).catch(() => {}), 250);
+    return () => clearTimeout(t);
+  }, [q, token]);
+
+  if (!d || !saved) {
+    return error ? <View style={s.pad}><Text style={s.error}>{error}</Text><Button title="Back" variant="quiet" onPress={onBack} /></View>
+      : <ActivityIndicator style={{ flex: 1 }} size="large" color={c.jacaranda} />;
+  }
+
+  const signed = saved.status === "signed";
+  const set = <K extends keyof Consult>(k: K, v: Consult[K]) => setD({ ...d, [k]: v });
+
+  async function save(): Promise<boolean> {
+    setError(""); setMsg("");
+    const vitals = Object.fromEntries(Object.entries(vitalsText)
+      .filter(([, v]) => v.trim() !== "" && !Number.isNaN(Number(v.replace(",", "."))))
+      .map(([k, v]) => [k, Number(v.replace(",", "."))]));
+    const draft = { ...d!, vitals };
+    const fields = isDoctor ? DOCTOR_FIELDS : (["vitals", "symptoms"] as const);
+    const body: Record<string, unknown> = {};
+    for (const f of fields) if (JSON.stringify(draft[f]) !== JSON.stringify(saved![f])) body[f] = draft[f];
+    if (Object.keys(body).length === 0) return true;
+    if (signed) body.amendment_reason = reason;
+    try {
+      const x = await api<Consult>(`/consultations/${saved!.id}`, { method: "PATCH", body: JSON.stringify(body) }, token);
+      setSaved(x); setD(x); setReason(""); setMsg(`Saved, version ${x.version}.`);
+      return true;
+    } catch (e) { setError((e as Error).message); return false; }
+  }
+
+  async function sign() {
+    if (!(await save())) return;
+    try {
+      const x = await api<Consult>(`/consultations/${saved!.id}/sign`, { method: "POST" }, token);
+      setSaved(x); setD(x); setMsg("Signed. The invoice is waiting for billing to approve.");
+    } catch (e) { setError((e as Error).message); }
+  }
+
+  return (
+    <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
+      <Header eyebrow={signed ? "Signed consultation" : isDoctor ? "Consultation" : "Nursing observations"}
+        title={appointment.patient_name ?? "Patient"} subtitle={`Version ${saved.version}`} />
+
+      <Section title="Vitals">
+        <View style={[s.row, { flexWrap: "wrap" }]}>
+          {VITALS.map(([k, label]) => (
+            <View key={k} style={{ width: "47%" }}>
+              <Field label={label} keyboardType="decimal-pad" value={vitalsText[k] ?? ""}
+                onChangeText={(v) => setVitalsText({ ...vitalsText, [k]: v })} />
+            </View>
+          ))}
+        </View>
+      </Section>
+      <Field label="Symptoms and reason for visit" multiline value={d.symptoms} onChangeText={(v) => set("symptoms", v)} />
+
+      {isDoctor && (
+        <>
+          <Field label="Examination" multiline value={d.examination} onChangeText={(v) => set("examination", v)} />
+
+          <Section title="Diagnosis">
+            {d.diagnoses.length === 0 && <Text style={s.muted}>Add at least one ICD-10 diagnosis before signing.</Text>}
+            {d.diagnoses.map((dx) => (
+              <View key={dx.code} style={[s.row, { justifyContent: "space-between" }]}>
+                <Text style={[s.body, { flex: 1 }]}>{dx.description} ({dx.code})</Text>
+                <Pressable onPress={() => set("diagnoses", d.diagnoses.filter((x) => x.code !== dx.code))}>
+                  <Text style={[s.bold, { color: c.alert }]}>Remove</Text>
+                </Pressable>
+              </View>
+            ))}
+            <Field label="Search ICD-10" value={q} onChangeText={setQ} placeholder="e.g. asthma or J45" />
+            {hits.map((h) => (
+              <Pressable key={h.code} accessibilityRole="button" style={[s.chip, { alignItems: "flex-start" }]}
+                onPress={() => { if (!d.diagnoses.some((x) => x.code === h.code)) set("diagnoses", [...d.diagnoses, h]); setQ(""); }}>
+                <Text style={s.body}>{h.description} ({h.code})</Text>
+              </Pressable>
+            ))}
+          </Section>
+
+          <Field label="Treatment plan" multiline value={d.treatment_plan} onChangeText={(v) => set("treatment_plan", v)} />
+
+          <Section title="Prescription">
+            {d.prescriptions.map((r, i) => (
+              <View key={i} style={{ gap: 8, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: c.line }}>
+                <Field label="Medicine and strength" value={r.medicine}
+                  onChangeText={(v) => set("prescriptions", d.prescriptions.map((x, j) => j === i ? { ...x, medicine: v } : x))} />
+                <Field label="Dose" value={r.dose} placeholder="1 tablet twice a day"
+                  onChangeText={(v) => set("prescriptions", d.prescriptions.map((x, j) => j === i ? { ...x, dose: v } : x))} />
+                <Field label="Duration or instructions" value={r.instructions}
+                  onChangeText={(v) => set("prescriptions", d.prescriptions.map((x, j) => j === i ? { ...x, instructions: v } : x))} />
+                <Button title="Remove medicine" variant="quiet"
+                  onPress={() => set("prescriptions", d.prescriptions.filter((_, j) => j !== i))} />
+              </View>
+            ))}
+            <Button title="Add medicine" variant="secondary"
+              onPress={() => set("prescriptions", [...d.prescriptions, { medicine: "", dose: "", instructions: "" }])} />
+          </Section>
+
+          <View style={[s.row]}>
+            <View style={{ flex: 1 }}>
+              <Field label="Sick note days" keyboardType="number-pad" value={d.sick_note_days == null ? "" : String(d.sick_note_days)}
+                onChangeText={(v) => set("sick_note_days", v === "" ? null : Number(v))} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Field label="Follow-up" value={d.follow_up} onChangeText={(v) => set("follow_up", v)} placeholder="2 weeks" />
+            </View>
+          </View>
+
+          <Section title="Billing items">
+            {d.procedures.map((p, i) => (
+              <View key={i} style={[s.row, { justifyContent: "space-between" }]}>
+                <Text style={[s.body, { flex: 1 }]}>{p.code} {p.description}</Text>
+                <Pressable onPress={() => set("procedures", d.procedures.filter((_, j) => j !== i))}>
+                  <Text style={[s.bold, { color: c.alert }]}>Remove</Text>
+                </Pressable>
+              </View>
+            ))}
+            <View style={[s.row, { flexWrap: "wrap" }]}>
+              {tariffs.filter((t) => !d.procedures.some((p) => p.code === t.code)).map((t) => (
+                <Pressable key={t.code} style={s.chip} accessibilityRole="button"
+                  onPress={() => set("procedures", [...d.procedures, { code: t.code, description: t.description, quantity: 1 }])}>
+                  <Text style={s.small}>+ {t.description}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </Section>
+        </>
+      )}
+
+      {signed && isDoctor && (
+        <Field label="Reason for changing a signed record" value={reason} onChangeText={setReason}
+          hint="Required. The original stays in the record's history." />
+      )}
+      {!!error && <Text style={s.error}>{error}</Text>}
+      {!!msg && <Text style={[s.bold, { color: c.done }]}>{msg}</Text>}
+
+      {(!signed || isDoctor) && (
+        <Button title={signed ? "Save change" : "Save"} variant={isDoctor && !signed ? "secondary" : "primary"}
+          onPress={save} disabled={signed && !reason} />
+      )}
+      {isDoctor && !signed && <Button title="Sign and finish" onPress={sign} />}
+      {!isDoctor && <Text style={s.muted}>The doctor adds the diagnosis, treatment and prescription.</Text>}
+      <Button title="Back" variant="quiet" onPress={onBack} />
+    </ScrollView>
+  );
+}

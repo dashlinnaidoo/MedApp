@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { api, label, type Appointment, type Patient } from "../api";
-import { Button, s } from "../ui";
+import { api, type Appointment, type Patient } from "../api";
+import { Button, Header, Section, StatusPill, c, s } from "../ui";
 
 type Consultation = {
-  id: string; status: string; created_at: string; symptoms: string;
+  id: string; status: string; created_at: string; symptoms: string; practitioner_name: string;
   diagnoses: { code: string; description: string }[];
   prescriptions: { medicine: string; dose: string }[];
   vitals: Record<string, number | null>;
@@ -17,10 +17,8 @@ function age(dob: string) {
   return a;
 }
 
-/** Quick patient summary for the doctor on the move. Notes are written on
- *  the practice web app, where there's room for the full consultation form. */
-export default function DoctorPatient({ token, appointment, role, onBack }: {
-  token: string; appointment: Appointment; role: string; onBack: () => void;
+export default function DoctorPatient({ token, appointment, role, onBack, onConsult }: {
+  token: string; appointment: Appointment; role: string; onBack: () => void; onConsult: () => void;
 }) {
   const [p, setP] = useState<Patient | null>(null);
   const [history, setHistory] = useState<Consultation[]>([]);
@@ -32,55 +30,48 @@ export default function DoctorPatient({ token, appointment, role, onBack }: {
     api<Consultation[]>(`/patients/${appointment.patient_id}/consultations`, {}, token).then(setHistory).catch(() => {});
   }, [appointment.patient_id, token]);
 
-  async function callIn() {
-    const next = role === "nurse" ? "with_nurse" : "with_doctor";
+  async function setTo(next: string) {
     try {
       await api(`/appointments/${appointment.id}/status`, { method: "PATCH", body: JSON.stringify({ status: next }) }, token);
       setStatus(next);
     } catch (e) { setError((e as Error).message); }
   }
 
-  const canCallIn = ["booked", "confirmed", "checked_in", role === "doctor" ? "with_nurse" : ""].includes(status);
+  const isNurse = role === "nurse";
+  const notStarted = ["booked", "confirmed"].includes(status);
+  const canConsult = !["completed", "cancelled", "no_show"].includes(status) || history.some((h) => h.status === "draft");
 
   return (
     <ScrollView contentContainerStyle={s.pad}>
-      <Text style={s.h1}>{p ? `${p.first_name} ${p.last_name}` : appointment.patient_name}</Text>
-      {p && <Text style={s.body}>{age(p.date_of_birth)} years · {p.medical_aid_scheme ?? "Private patient"}</Text>}
-      <Text style={s.body}>{appointment.consultation_type} · <Text style={{ fontWeight: "700" }}>{label(status)}</Text></Text>
+      <Header title={p ? `${p.first_name} ${p.last_name}` : appointment.patient_name ?? "Patient"}
+        subtitle={p ? `${age(p.date_of_birth)} years old, ${p.medical_aid_scheme ?? "private patient"}` : undefined} />
+      <View style={s.row}><StatusPill status={status} /><Text style={s.muted}>{appointment.consultation_type}</Text></View>
       {!!error && <Text style={s.error}>{error}</Text>}
 
       {p && (p.allergies?.length ?? 0) > 0 && (
-        <View style={[s.card, { backgroundColor: "#fdecea", borderColor: "#f5c2c0" }]}>
-          <Text style={[s.big, { color: "#b42318" }]}>Allergies</Text>
-          <Text style={s.body}>{p.allergies!.join(", ")}</Text>
-        </View>
+        <Section title="Allergies" tone="alert"><Text style={s.bold}>{p.allergies!.join(", ")}</Text></Section>
       )}
       {p && (p.chronic_conditions?.length ?? 0) > 0 && (
-        <View style={s.card}>
-          <Text style={s.big}>Chronic conditions</Text>
-          <Text style={s.body}>{p.chronic_conditions!.join(", ")}</Text>
-        </View>
+        <Section title="Chronic conditions"><Text style={s.body}>{p.chronic_conditions!.join(", ")}</Text></Section>
       )}
 
-      {canCallIn && <Button title={role === "nurse" ? "Call in for vitals" : "Call patient in"} onPress={callIn} />}
+      {notStarted && <Button title="Mark as arrived" variant="secondary" onPress={() => setTo("checked_in")} />}
+      {canConsult && (
+        <Button title={isNurse ? "Record vitals" : "Open consultation"} onPress={onConsult} />
+      )}
 
-      <Text style={s.h2}>Recent visits</Text>
-      {history.length === 0 && <Text style={s.body}>No previous consultations.</Text>}
-      {history.slice(0, 10).map((c) => (
-        <View key={c.id} style={s.card}>
-          <Text style={s.big}>{new Date(c.created_at).toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric" })}</Text>
-          {c.diagnoses.map((d) => <Text key={d.code} style={s.body}>{d.code} {d.description}</Text>)}
-          {!!c.symptoms && <Text style={[s.body, { color: "#5b6573" }]}>{c.symptoms}</Text>}
-          {c.vitals.bp_systolic != null && (
-            <Text style={s.body}>BP {c.vitals.bp_systolic}/{c.vitals.bp_diastolic ?? "?"}</Text>
-          )}
-          {c.prescriptions.map((r, i) => <Text key={i} style={s.body}>Rx {r.medicine} {r.dose}</Text>)}
-        </View>
+      <Text style={s.h2}>Previous visits</Text>
+      {history.length === 0 && <Text style={s.muted}>This is the patient&apos;s first visit.</Text>}
+      {history.slice(0, 10).map((h) => (
+        <Section key={h.id} title={new Date(h.created_at).toLocaleDateString("en-ZA", { day: "numeric", month: "long", year: "numeric" })}>
+          {h.diagnoses.map((d) => <Text key={d.code} style={s.bold}>{d.description} ({d.code})</Text>)}
+          {!!h.symptoms && <Text style={s.muted}>{h.symptoms}</Text>}
+          {h.vitals.bp_systolic != null && <Text style={s.body}>Blood pressure {h.vitals.bp_systolic}/{h.vitals.bp_diastolic ?? "?"}</Text>}
+          {h.prescriptions.map((r, i) => <Text key={i} style={s.body}>{r.medicine}, {r.dose}</Text>)}
+          <Text style={s.small}>{h.practitioner_name}{h.status === "draft" ? ", not signed yet" : ""}</Text>
+        </Section>
       ))}
-
-      <Text style={[s.body, { color: "#5b6573" }]}>Write consultation notes, diagnoses and prescriptions on the
-        practice web app.</Text>
-      <Button title="Back" variant="secondary" onPress={onBack} />
+      <Button title="Back to today" variant="quiet" onPress={onBack} />
     </ScrollView>
   );
 }
