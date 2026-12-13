@@ -34,11 +34,33 @@ A QR code appears in the terminal.
 
 1. Install **Expo Go** from the App Store or Google Play.
 2. **iPhone:** scan the QR code with the Camera app. **Android:** scan it from inside Expo Go.
-3. The MediFlow app opens. Sign in with the demo patient number **082 000 0001**.
-4. The 6-digit code is printed in the **API window** on your computer (development doesn't
-   send real SMSes). Type it in.
-5. Try booking an appointment for a weekday. It appears in the practice web app at
+3. The MediFlow app opens and asks **"I'm a patient"** or **"I'm a doctor or nurse"**.
+
+**As a patient**
+1. Allow notifications when asked.
+2. Enter the demo patient number **082 000 0001** and tap *Send me a code*.
+3. The 6-digit code pops up as a **notification** on the phone and fills itself in. Tap *Sign in*.
+   (It's also printed in the API window, in case notifications are turned off.)
+4. Try booking an appointment for a weekday. It appears in the practice web app at
    http://localhost:3000/reception straight away.
+
+**As a doctor or nurse**
+1. Sign in with `doctor@demo.test` (or `nurse@demo.test`) and password `demo-password-123`.
+2. You see today's appointments and the live waiting room. Check a patient in on the web app
+   and watch them appear on the phone.
+3. Tap a patient for their allergies, chronic conditions and recent visits, and *Call patient in*.
+   Consultation notes are written on the practice web app.
+
+To switch between patient and doctor, sign out; the app goes back to the first screen.
+
+### How the sign-in code notification works
+- **While developing** (the API's `SMS_PROVIDER=console`), the API sends the code back to the app,
+  which shows it as a notification on the same phone. This works in Expo Go.
+- **In the real app**, after a patient's first sign-in the phone is registered for push
+  notifications, and every later code arrives as a push notification from the server. A phone
+  that hasn't signed in before gets the code by SMS, so a stranger can't get a code just by typing
+  someone else's number. Remote push needs a development or store build (Expo Go on Android
+  can't receive remote push) and a project id from `eas init`.
 
 Code changes reload on the phone automatically when you save.
 

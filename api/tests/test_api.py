@@ -12,7 +12,9 @@ PATIENT = {"first_name": "Joseph", "last_name": "Sample", "date_of_birth": "1948
 
 
 def soon():
-    return (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+    # "Now", so the appointment is always on the practice's local today
+    # (the kiosk only checks in today's bookings).
+    return datetime.now(timezone.utc).isoformat()
 
 
 def test_health(client):
@@ -169,3 +171,48 @@ def test_patient_cannot_book_for_stranger(client, reception, practice, monkeypat
                                                   "for_patient_id": stranger["id"]},
                     headers={"Authorization": f"Bearer {tok}"})
     assert r.status_code == 403
+
+
+def test_sign_in_code_goes_by_push_to_registered_phone(client, db_session, practice, monkeypatch):
+    from app.routers import portal as portal_mod
+    pushed = []
+    monkeypatch.setattr(portal_mod, "send_push",
+                        lambda tokens, title, body, data=None: pushed.append((tokens, data)) or bool(tokens))
+    monkeypatch.setattr(portal, "generate_code", lambda: "654321")
+    body = {"first_name": "Sarah", "last_name": "Example", "date_of_birth": "1990-04-12",
+            "mobile_number": "0820000001", "popia_consent": True}
+    client.post("/portal/register", params={"practice_id": practice.id}, json=body)
+    req = {"practice_id": practice.id, "mobile_number": "0820000001"}
+
+    # First sign-in: no phone registered yet, so the code goes by SMS.
+    r = client.post("/portal/login/request-code", json=req).json()
+    assert r["dev_code"] == "654321"  # development mode only
+    assert db_session.query(OutboundMessage).filter_by(channel="sms").count() == 1
+    tok = client.post("/portal/login/verify", json={**req, "code": "654321"}).json()["access_token"]
+    h = {"Authorization": f"Bearer {tok}"}
+    assert client.post("/portal/devices", json={"push_token": "ExponentPushToken[abc123xyz]",
+                                                "platform": "android"}, headers=h).status_code == 204
+
+    # Next time the code arrives as a push notification instead of SMS.
+    client.post("/portal/login/request-code", json=req)
+    assert pushed[-1] == (["ExponentPushToken[abc123xyz]"], {"type": "login_code", "code": "654321"})
+    assert db_session.query(OutboundMessage).filter_by(channel="sms").count() == 1
+
+    # Unknown numbers get the same answer and nothing is sent.
+    r = client.post("/portal/login/request-code", json={**req, "mobile_number": "0829999999"}).json()
+    assert r["dev_code"] is None
+
+    client.post("/portal/devices/remove", json={"push_token": "ExponentPushToken[abc123xyz]"}, headers=h)
+    client.post("/portal/login/request-code", json=req)
+    assert db_session.query(OutboundMessage).filter_by(channel="sms").count() == 2
+
+
+def test_dev_code_never_returned_in_production(client, practice, monkeypatch):
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "sms_provider", "clickatell")
+    body = {"first_name": "Sarah", "last_name": "Example", "date_of_birth": "1990-04-12",
+            "mobile_number": "0820000001", "popia_consent": True}
+    client.post("/portal/register", params={"practice_id": practice.id}, json=body)
+    r = client.post("/portal/login/request-code",
+                    json={"practice_id": practice.id, "mobile_number": "0820000001"}).json()
+    assert r["dev_code"] is None

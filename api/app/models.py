@@ -367,3 +367,16 @@ class Payment(Base):
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     invoice: Mapped[Invoice] = relationship(back_populates="payments")
+
+
+class PatientDevice(Base):
+    """A patient's phone, registered for push notifications after they sign in
+    to the app. Sign-in codes go here first, with SMS as the fallback."""
+
+    __tablename__ = "patient_devices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    patient_id: Mapped[str] = mapped_column(ForeignKey("patients.id"), index=True)
+    push_token: Mapped[str] = mapped_column(String(200), unique=True)
+    platform: Mapped[str] = mapped_column(String(20), default="unknown")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

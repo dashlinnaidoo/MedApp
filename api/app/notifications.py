@@ -10,6 +10,9 @@ Sensitive medical details are never put in a message (spec section 4.7).
 Messages only say that something is ready and how to get it.
 """
 
+import json
+import urllib.request
+
 from sqlalchemy.orm import Session
 
 from .config import get_settings
@@ -57,3 +60,30 @@ def _send(db: Session, patient: Patient, channel: ContactChannel, to: str | None
         msg.status = "queued"
     db.add(msg)
     return msg
+
+
+EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
+
+
+def send_push(tokens: list[str], title: str, body: str, data: dict | None = None) -> bool:
+    """Send a push notification to phones through Expo's push service.
+
+    Returns True if it was handed over. In development ("console" mode) it
+    prints instead. Remote push needs a development or store build of the app;
+    Expo Go on Android can't receive remote push.
+    """
+    if not tokens:
+        return False
+    if get_settings().sms_provider == "console":
+        print(f"[push -> {len(tokens)} device(s)] {title}: {body}", flush=True)
+        return True
+    messages = [{"to": t, "title": title, "body": body, "data": data or {}, "sound": "default",
+                 "priority": "high", "channelId": "default"} for t in tokens]
+    req = urllib.request.Request(
+        EXPO_PUSH_URL, data=json.dumps(messages).encode(), method="POST",
+        headers={"Content-Type": "application/json", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return resp.status == 200
+    except OSError:
+        return False

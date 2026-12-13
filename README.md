@@ -43,8 +43,13 @@ Phase 2 adds.
 - Add and deactivate staff, set roles and doctors' working hours
 - Authenticator-app MFA for any staff member
 
-**Patients** (mobile app and web portal)
-- Sign in with a code sent by SMS, so there's no password to remember
+**Phone app** starts by asking "patient" or "doctor or nurse"
+- Doctors and nurses: today's appointments, the live waiting room, patient summaries with
+  allergies and recent visits, and calling the next patient in
+
+**Patients** (phone app and web portal)
+- Sign in with a one-time code that arrives as a phone notification (or SMS), so there's no
+  password to remember
 - Book from real open times, cancel, and book for children or elderly family
 - See their account balance
 - Messages go by app, SMS, WhatsApp, email, a caregiver's phone, or a printed card for
@@ -119,7 +124,7 @@ Schema changes are made with Alembic: change `app/models.py`, then
 
 ## Tests
 ```powershell
-cd api; pytest                  # 18 tests: roles, data separation, consultations, billing, booking, reminders
+cd api; pytest                  # 20 tests: roles, data separation, consultations, billing, booking, reminders
 cd web; npm run build
 cd mobile; npm run typecheck
 ```

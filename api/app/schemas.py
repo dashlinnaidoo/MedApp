@@ -366,3 +366,15 @@ class AgedDebtOut(BaseModel):
 class StatementOut(BaseModel):
     invoices: list[InvoiceOut]
     balance_cents: int
+
+
+class DeviceIn(BaseModel):
+    push_token: str = Field(min_length=10, max_length=200)
+    platform: str = "unknown"
+
+
+class CodeRequestOut(BaseModel):
+    detail: str
+    # Only filled in development (SMS_PROVIDER=console), so the app can show
+    # the code as a notification without a real SMS. Never set in production.
+    dev_code: str | None = None

@@ -23,6 +23,15 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "scheme": "mediflow"
+    "scheme": "mediflow",
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "color": "#0f6e6e"
+        }
+      ]
+    ]
   }
 }

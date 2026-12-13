@@ -27,16 +27,19 @@ from ..models import (
     Invoice,
     InvoiceStatus,
     Patient,
+    PatientDevice,
     PatientLoginCode,
     Practice,
     Role,
     StaffUser,
 )
-from ..notifications import send_sms
+from ..notifications import send_push, send_sms
 from ..phone import normalise_za_mobile
 from ..scheduling import is_open, open_slots
 from ..schemas import (
     AppointmentOut,
+    CodeRequestOut,
+    DeviceIn,
     OtpRequestIn,
     OtpVerifyIn,
     PatientBookingIn,
@@ -106,12 +109,13 @@ def self_register(practice_id: str, body: PatientIn, db: DB):
     return p
 
 
-@router.post("/login/request-code", status_code=202)
+@router.post("/login/request-code", status_code=202, response_model=CodeRequestOut)
 def request_code(body: OtpRequestIn, db: DB):
     mobile = normalise_za_mobile(body.mobile_number)
     p = db.scalar(select(Patient).where(Patient.practice_id == body.practice_id,
                                         Patient.mobile_number == mobile,
                                         Patient.guardian_patient_id.is_(None)))
+    out = CodeRequestOut(detail="If that number is registered, we've sent a code.")
     # Same answer whether or not the number exists, so the endpoint
     # can't be used to find out who is a patient.
     if p is not None:
@@ -121,10 +125,17 @@ def request_code(body: OtpRequestIn, db: DB):
             code_hash=bcrypt.hashpw(code.encode(), bcrypt.gensalt()).decode(),
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
         ))
-        # Sent by SMS directly, whatever the patient's usual channel.
-        send_sms(db, p, mobile, f"Your MediFlow sign-in code is {code}. It expires in 10 minutes.")
+        text = f"Your MediFlow sign-in code is {code}. It expires in 10 minutes."
+        # Phones the patient signed in on before get a push notification;
+        # otherwise (or if push fails) the code goes by SMS.
+        tokens = list(db.scalars(select(PatientDevice.push_token)
+                                 .where(PatientDevice.patient_id == p.id)))
+        if not send_push(tokens, "MediFlow sign-in code", text, {"type": "login_code", "code": code}):
+            send_sms(db, p, mobile, text)
         db.commit()
-    return {"detail": "If that number is registered, a code has been sent."}
+        if get_settings().sms_provider == "console":
+            out.dev_code = code
+    return out
 
 
 @router.post("/login/verify", response_model=TokenOut)
@@ -253,3 +264,24 @@ def statement(patient: Me, db: DB):
         Invoice.status == InvoiceStatus.approved).order_by(Invoice.created_at.desc())).all()
     out = [to_out(db, i) for i in rows]
     return StatementOut(invoices=out, balance_cents=sum(i.balance_cents for i in out))
+
+
+@router.post("/devices", status_code=204)
+def register_device(body: DeviceIn, patient: Me, db: DB):
+    """Remember this phone so future sign-in codes and reminders arrive as push notifications."""
+    dev = db.scalar(select(PatientDevice).where(PatientDevice.push_token == body.push_token))
+    if dev is None:
+        db.add(PatientDevice(patient_id=patient.id, push_token=body.push_token, platform=body.platform))
+    else:
+        dev.patient_id, dev.platform = patient.id, body.platform
+    db.commit()
+
+
+@router.post("/devices/remove", status_code=204)
+def remove_device(body: DeviceIn, patient: Me, db: DB):
+    """Called on sign-out so a shared phone stops getting this patient's codes."""
+    dev = db.scalar(select(PatientDevice).where(PatientDevice.push_token == body.push_token,
+                                                PatientDevice.patient_id == patient.id))
+    if dev:
+        db.delete(dev)
+        db.commit()
