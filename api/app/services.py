@@ -1,0 +1,59 @@
+"""Shared business logic used by several routers."""
+
+import secrets
+from datetime import datetime, time, timezone
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from .config import get_settings
+from .models import Appointment, AppointmentStatus, Patient
+
+WAITING = (AppointmentStatus.checked_in, AppointmentStatus.with_nurse)
+_REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I confusion
+
+
+def new_reference() -> str:
+    return "".join(secrets.choice(_REF_ALPHABET) for _ in range(6))
+
+
+def find_duplicates(db: Session, practice_id: str, p) -> list[Patient]:
+    """Possible duplicate profiles: same ID number, or same name + birth date."""
+    conds = [
+        (func.lower(Patient.first_name) == p.first_name.lower())
+        & (func.lower(Patient.last_name) == p.last_name.lower())
+        & (Patient.date_of_birth == p.date_of_birth)
+    ]
+    if p.id_number:
+        conds.append(Patient.id_number == p.id_number)
+    stmt = select(Patient).where(Patient.practice_id == practice_id, or_(*conds))
+    return list(db.scalars(stmt))
+
+
+def day_bounds(day: datetime) -> tuple[datetime, datetime]:
+    """Start and end of the practice's local day, returned in UTC."""
+    tz = ZoneInfo(get_settings().practice_timezone)
+    local = (day if day.tzinfo else day.replace(tzinfo=timezone.utc)).astimezone(tz)
+    start = datetime.combine(local.date(), time.min, tzinfo=tz)
+    end = datetime.combine(local.date(), time.max, tzinfo=tz)
+    return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+
+
+def waiting_queue(db: Session, practice_id: str) -> list[Appointment]:
+    stmt = (
+        select(Appointment)
+        .where(Appointment.practice_id == practice_id, Appointment.status.in_(WAITING))
+        .order_by(Appointment.checked_in_at)
+    )
+    return list(db.scalars(stmt))
+
+
+def estimate_wait(queue: list[Appointment], appt: Appointment) -> int:
+    """Rough estimate: sum of booked durations of everyone ahead."""
+    ahead = 0
+    for a in queue:
+        if a.id == appt.id:
+            break
+        ahead += a.duration_minutes
+    return ahead

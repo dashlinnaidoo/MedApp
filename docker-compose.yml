@@ -1,0 +1,33 @@
+# Local development stack: PostgreSQL, Redis and the API.
+# Run:  docker compose up --build
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: mediflow
+      POSTGRES_PASSWORD: mediflow
+      POSTGRES_DB: mediflow
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mediflow"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    ports: ["6379:6379"]
+
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: postgresql+psycopg://mediflow:mediflow@db:5432/mediflow
+      JWT_SECRET: local-dev-secret-change-me-before-deploying
+      CORS_ORIGINS: http://localhost:3000,http://localhost:8081
+    ports: ["8000:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+
+volumes:
+  pgdata:
