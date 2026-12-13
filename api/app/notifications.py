@@ -10,14 +10,10 @@ Sensitive medical details are never put in a message (spec section 4.7).
 Messages only say that something is ready and how to get it.
 """
 
-import logging
-
 from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .models import ContactChannel, OutboundMessage, Patient
-
-log = logging.getLogger("mediflow.notifications")
 
 
 def _destination(patient: Patient) -> tuple[ContactChannel, str | None]:
@@ -52,7 +48,8 @@ def _send(db: Session, patient: Patient, channel: ContactChannel, to: str | None
     if channel == ContactChannel.in_person or not to:
         msg.status = "print_at_reception"
     elif get_settings().sms_provider == "console":
-        log.info("[%s -> %s] %s", channel.value, to, body)
+        # Development: print instead of sending, so sign-in codes show in the API terminal.
+        print(f"[{channel.value} -> {to}] {body}", flush=True)
         msg.status = "sent"
     else:
         # Production: hand off to a background worker that calls the

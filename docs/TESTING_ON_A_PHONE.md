@@ -1,0 +1,74 @@
+# Testing the patient app on your phone
+
+You can run the app on your own iPhone or Android phone straight away with **Expo Go**. You
+don't need an Apple or Google developer account for this.
+
+## 1. Get the API running and reachable from your phone
+
+Your phone and computer must be on the **same Wi-Fi network**.
+
+1. Start the API so other devices can reach it (note `--host 0.0.0.0`):
+   ```powershell
+   cd api
+   .venv\Scripts\activate
+   uvicorn app.main:app --reload --host 0.0.0.0
+   ```
+2. If Windows asks whether Python may use the network, tick **Private networks** and click **Allow**.
+3. Find your computer's address: run `ipconfig` and copy the **IPv4 Address** of your Wi-Fi
+   adapter, for example `192.168.0.10`.
+4. Check it works: on your phone's browser, open `http://192.168.0.10:8000/health`.
+   You should see `{"status":"ok"}`. If not, see *Troubleshooting* below.
+
+## 2. Start the app
+
+```powershell
+cd mobile
+copy .env.example .env
+notepad .env        # set EXPO_PUBLIC_API_URL=http://YOUR-IP:8000
+npm install
+npx expo start
+```
+A QR code appears in the terminal.
+
+## 3. Open it on the phone
+
+1. Install **Expo Go** from the App Store or Google Play.
+2. **iPhone:** scan the QR code with the Camera app. **Android:** scan it from inside Expo Go.
+3. The MediFlow app opens. Sign in with the demo patient number **082 000 0001**.
+4. The 6-digit code is printed in the **API window** on your computer (development doesn't
+   send real SMSes). Type it in.
+5. Try booking an appointment for a weekday. It appears in the practice web app at
+   http://localhost:3000/reception straight away.
+
+Code changes reload on the phone automatically when you save.
+
+## Test the kiosk and patient web portal on a tablet or phone
+
+1. In `web/.env.local`, set `NEXT_PUBLIC_API_URL=http://YOUR-IP:8000`.
+2. In `api/.env` (copy it from `.env.example` if you haven't), add your address to
+   `CORS_ORIGINS`, for example `CORS_ORIGINS=http://localhost:3000,http://192.168.0.10:3000`.
+   Restart the API.
+3. Restart `npm run dev`, then on the tablet open `http://YOUR-IP:3000/kiosk` or `/portal`.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Phone can't open `/health` | Check both devices are on the same Wi-Fi. Allow Python through Windows Firewall (Windows Security → Firewall → Allow an app). Some office or guest Wi-Fi blocks devices from seeing each other; use your phone's hotspot instead. |
+| QR code doesn't connect | Run `npx expo start --tunnel`. The API still needs to be reachable as above. |
+| Expo Go says the project's SDK version isn't supported | Update Expo Go from the store. If it still doesn't match, make a development build: `npx eas-cli build --profile development --platform android` and install that instead. |
+| "Code is wrong or has expired" | Use the newest code in the API window. Codes last 10 minutes and lock after 5 wrong tries. |
+| No open times | The demo doctor works Monday to Friday, 08:00 to 17:00. Pick a weekday. |
+
+## Installing a real build (without Expo Go)
+
+For testers who shouldn't need Expo Go, or for app store submission, use Expo's build service:
+```powershell
+npm install -g eas-cli
+cd mobile
+eas login
+eas build --profile preview --platform android   # gives an installable .apk link
+eas build --profile preview --platform ios        # needs an Apple Developer account
+```
+For a build that talks to your hosted API, set `EXPO_PUBLIC_API_URL` to its `https://` address
+first. App store steps are in [LAUNCH.md](LAUNCH.md).

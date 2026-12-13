@@ -5,7 +5,7 @@ import pyotp
 from app.models import OutboundMessage, Role
 from app.routers import portal
 
-from .conftest import make_practice, make_staff
+from .conftest import add_all_day_schedule, make_practice, make_staff
 
 PATIENT = {"first_name": "Joseph", "last_name": "Sample", "date_of_birth": "1948-09-02",
            "id_number": "4809020000000"}
@@ -111,7 +111,7 @@ def test_walk_in_goes_straight_to_queue(client, reception):
     assert r.json()["status"] == "checked_in"
 
 
-def test_patient_self_register_sign_in_and_book_for_dependant(client, reception, practice,
+def test_patient_self_register_sign_in_and_book_for_dependant(client, db_session, reception, practice,
                                                               monkeypatch):
     monkeypatch.setattr(portal, "generate_code", lambda: "123456")
     body = {"first_name": "Sarah", "last_name": "Example", "date_of_birth": "1990-04-12",
@@ -138,7 +138,12 @@ def test_patient_self_register_sign_in_and_book_for_dependant(client, reception,
     h = {"Authorization": f"Bearer {tok}"}
 
     assert [p["first_name"] for p in client.get("/portal/me/family", headers=h).json()] == ["Lily"]
-    appt = client.post("/portal/appointments", json={"starts_at": soon(),
+    doctor = make_staff(db_session, practice, "doc@a.test", Role.doctor)
+    add_all_day_schedule(db_session, practice, doctor)
+    day = (datetime.now(timezone.utc) + timedelta(days=1)).date().isoformat()
+    slot = client.get("/portal/availability", params={"practitioner_id": doctor.id, "day": day},
+                      headers=h).json()[0]
+    appt = client.post("/portal/appointments", json={"starts_at": slot, "practitioner_id": doctor.id,
                                                      "for_patient_id": child["id"]}, headers=h)
     assert appt.status_code == 201
     assert len(client.get("/portal/appointments", headers=h).json()) == 1

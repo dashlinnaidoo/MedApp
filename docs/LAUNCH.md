@@ -3,7 +3,7 @@
 ## 1. Before any real patient data
 - [ ] Register the practice/company's Information Officer with the Information Regulator (POPIA).
 - [ ] Sign operator (data processing) agreements with every vendor: cloud host, SMS, WhatsApp, payments.
-- [ ] Replace `create_all` with Alembic migrations.
+- [x] Alembic migrations (`api/migrations`); the API container runs them on start.
 - [ ] Turn on PostgreSQL row-level security on `practice_id`.
 - [ ] Make MFA compulsory for staff; consider a managed identity provider.
 - [ ] Rate-limit the kiosk check-in and patient sign-in endpoints.
@@ -35,7 +35,18 @@ Recommended: **AWS Cape Town (af-south-1)** or **Azure South Africa North (Johan
 - Measure against the spec's section 14 targets (registration time, waiting time, no-shows).
 - Weekly feedback sessions with reception and doctors.
 
-## 5. Phase 2 prerequisites (start now, they take time)
+## 5. Not built yet (needs outside providers)
+These need contracts and API keys from third parties, so they are stubbed and ready to plug in:
+- **Medical aid claims and eligibility checks**: claims switch (e.g. Healthbridge or MediSwitch).
+  Today, billing staff track claim status by hand on each invoice.
+- **Real SMS / WhatsApp sending**: `api/app/notifications.py` prints messages in development.
+  Connect an SMS provider (e.g. Clickatell or BulkSMS) and WhatsApp Business there.
+- **Online card payments**: payment gateway (e.g. PayFast, Yoco or Peach Payments).
+- **Full ICD-10 list**: the app ships with common GP codes. Load the full SA ICD-10 Master
+  Industry Table with `app.icd10.load_csv`.
+- **Your real tariffs**: replace the demo prices under *Billing* (API: `PUT /tariffs/{code}`).
+
+## 6. Phase 2 prerequisites (start now, they take time)
 - Commercial talks with a claims switch (e.g. Healthbridge or MediSwitch).
 - Payment gateway account (e.g. PayFast, Yoco or Peach Payments).
 - WhatsApp Business API access and approved message templates.

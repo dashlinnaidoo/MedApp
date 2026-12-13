@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import StaffNav from "../../StaffNav";
+import Link from "next/link";
 import { api } from "@/lib/api";
+import { useStaff } from "@/lib/useStaff";
 
 type Created = {
   patient: { id: string; first_name: string; last_name: string };
@@ -19,7 +21,13 @@ const CHANNELS = [
 ];
 
 export default function RegisterPatient() {
+  const me = useStaff();
   const [form, setForm] = useState<Record<string, string>>({ contact_channel: "sms" });
+  // /patients/new?guardian=<id> registers a dependant (child, elderly parent) of that patient.
+  useEffect(() => {
+    const g = new URLSearchParams(window.location.search).get("guardian");
+    if (g) setForm((f) => ({ ...f, guardian_patient_id: g, contact_channel: "proxy" }));
+  }, []);
   const [consent, setConsent] = useState(false);
   const [result, setResult] = useState<Created | null>(null);
   const [error, setError] = useState("");
@@ -45,15 +53,19 @@ export default function RegisterPatient() {
 
   return (
     <>
-      <StaffNav />
+      <StaffNav me={me} />
       <main style={{ maxWidth: 720 }}>
-        <h1>Register a patient</h1>
+        <h1>{form.guardian_patient_id ? "Register a dependant" : "Register a patient"}</h1>
         <p className="muted">
           For patients who can&apos;t register themselves, for example those without a phone or internet.
         </p>
         {result ? (
           <div className="card">
-            <p>Registered {result.patient.first_name} {result.patient.last_name}.</p>
+            <p className="ok">Registered {result.patient.first_name} {result.patient.last_name}.</p>
+            <p className="row">
+              <Link href={`/book?patient=${result.patient.id}`}><button>Book an appointment</button></Link>
+              <Link href={`/patients/${result.patient.id}`}><button className="secondary">Open profile</button></Link>
+            </p>
             {result.possible_duplicates.length > 0 && (
               <p className="error">
                 Possible duplicate: {result.possible_duplicates.map((d) =>

@@ -20,7 +20,9 @@ export default function StaffLogin() {
         body: JSON.stringify({ email, password, mfa_code: mfa || null }),
       }, null);
       setToken(access_token);
-      router.push("/reception");
+      const me = await api<{ role: string }>("/auth/me");
+      // Billing staff start on billing; everyone else on today's list.
+      router.push(me.role === "billing_admin" ? "/billing" : "/reception");
     } catch (err) {
       setError((err as Error).message);
     }

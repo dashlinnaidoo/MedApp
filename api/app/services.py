@@ -57,3 +57,10 @@ def estimate_wait(queue: list[Appointment], appt: Appointment) -> int:
             break
         ahead += a.duration_minutes
     return ahead
+
+
+def local_when(dt: datetime) -> str:
+    """Human-friendly appointment time in the practice's time zone."""
+    tz = ZoneInfo(get_settings().practice_timezone)
+    aware = dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return aware.astimezone(tz).strftime("%a %d %b at %H:%M")

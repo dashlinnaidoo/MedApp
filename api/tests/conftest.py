@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -9,16 +11,25 @@ from app.main import app
 from app.models import Practice, Role, StaffUser
 from app.security import hash_password
 
+# Tests run on in-memory SQLite by default. Set TEST_DATABASE_URL to a
+# throwaway PostgreSQL database to run them against the real thing (CI does).
+TEST_DB = os.environ.get("TEST_DATABASE_URL")
+
 
 @pytest.fixture()
 def db_session():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
-                           poolclass=StaticPool)
+    if TEST_DB:
+        engine = create_engine(TEST_DB)
+        Base.metadata.drop_all(engine)
+    else:
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
+                               poolclass=StaticPool)
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     session = Session()
     yield session
     session.close()
+    engine.dispose()
 
 
 @pytest.fixture()
@@ -54,3 +65,30 @@ def reception(client, db_session, practice):
     make_staff(db_session, practice, "rec@a.test")
     tok = client.post("/auth/login", json={"email": "rec@a.test", "password": "pw-123456"})
     return {"Authorization": f"Bearer {tok.json()['access_token']}"}
+
+
+def login(client, email):
+    tok = client.post("/auth/login", json={"email": email, "password": "pw-123456"})
+    return {"Authorization": f"Bearer {tok.json()['access_token']}"}
+
+
+def add_all_day_schedule(db, practice, doctor):
+    from datetime import time
+
+    from app.models import PractitionerSchedule
+    for wd in range(7):
+        db.add(PractitionerSchedule(practice_id=practice.id, practitioner_id=doctor.id, weekday=wd,
+                                    start_time=time(0, 0), end_time=time(23, 45), slot_minutes=15))
+    db.commit()
+
+
+def patient_token(client, practice, monkeypatch, mobile="0820000001", **extra):
+    from app.routers import portal
+    monkeypatch.setattr(portal, "generate_code", lambda: "123456")
+    body = {"first_name": "Sarah", "last_name": "Example", "date_of_birth": "1990-04-12",
+            "mobile_number": mobile, "popia_consent": True, **extra}
+    me = client.post("/portal/register", params={"practice_id": practice.id}, json=body).json()
+    client.post("/portal/login/request-code", json={"practice_id": practice.id, "mobile_number": mobile})
+    tok = client.post("/portal/login/verify", json={"practice_id": practice.id, "mobile_number": mobile,
+                                                    "code": "123456"}).json()["access_token"]
+    return me, {"Authorization": f"Bearer {tok}"}

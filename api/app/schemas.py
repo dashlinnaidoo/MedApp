@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -106,6 +106,7 @@ class AppointmentOut(ORM):
     source: BookingSource
     reference: str
     checked_in_at: datetime | None
+    patient_name: str = ""
 
 
 class QueueEntry(BaseModel):
@@ -146,3 +147,222 @@ class OtpVerifyIn(BaseModel):
     practice_id: str
     mobile_number: str
     code: str
+
+
+# --- staff & calendars --------------------------------------------------
+class StaffIn(BaseModel):
+    email: EmailStr
+    full_name: str
+    role: Role
+    password: str = Field(min_length=10)
+
+
+class StaffUpdate(BaseModel):
+    full_name: str | None = None
+    role: Role | None = None
+    is_active: bool | None = None
+
+
+class StaffListOut(StaffOut):
+    is_active: bool
+    mfa_enabled: bool
+
+
+class MfaSetupOut(BaseModel):
+    secret: str
+    otpauth_uri: str
+
+
+class ScheduleBlock(BaseModel):
+    weekday: int = Field(ge=0, le=6)
+    start_time: time
+    end_time: time
+    slot_minutes: int = Field(default=15, ge=5, le=120)
+
+
+class PractitionerOut(BaseModel):
+    id: str
+    full_name: str
+
+
+# --- patients (update) --------------------------------------------------
+class PatientUpdate(BaseModel):
+    mobile_number: str | None = None
+    email: EmailStr | None = None
+    address: str | None = None
+    contact_channel: ContactChannel | None = None
+    proxy_name: str | None = None
+    proxy_mobile: str | None = None
+    proxy_relationship: str | None = None
+    medical_aid_scheme: str | None = None
+    medical_aid_plan: str | None = None
+    medical_aid_number: str | None = None
+    dependant_code: str | None = None
+    allergies: list[str] | None = None
+    chronic_conditions: list[str] | None = None
+
+
+# --- consultations ------------------------------------------------------
+class Diagnosis(BaseModel):
+    code: str
+    description: str = ""
+
+
+class Procedure(BaseModel):
+    code: str
+    description: str = ""
+    quantity: int = Field(default=1, ge=1)
+
+
+class Prescription(BaseModel):
+    medicine: str
+    dose: str = ""
+    instructions: str = ""
+
+
+class Vitals(BaseModel):
+    bp_systolic: int | None = Field(default=None, ge=40, le=300)
+    bp_diastolic: int | None = Field(default=None, ge=20, le=200)
+    pulse: int | None = Field(default=None, ge=20, le=250)
+    temperature_c: float | None = Field(default=None, ge=30, le=45)
+    resp_rate: int | None = Field(default=None, ge=4, le=80)
+    spo2: int | None = Field(default=None, ge=50, le=100)
+    weight_kg: float | None = Field(default=None, ge=0.3, le=400)
+    height_cm: float | None = Field(default=None, ge=20, le=250)
+    glucose_mmol: float | None = Field(default=None, ge=0.5, le=50)
+
+
+class ConsultationStart(BaseModel):
+    appointment_id: str | None = None
+    patient_id: str | None = None
+
+
+class ConsultationUpdate(BaseModel):
+    vitals: Vitals | None = None
+    symptoms: str | None = None
+    examination: str | None = None
+    diagnoses: list[Diagnosis] | None = None
+    procedures: list[Procedure] | None = None
+    treatment_plan: str | None = None
+    prescriptions: list[Prescription] | None = None
+    follow_up: str | None = None
+    sick_note_days: int | None = Field(default=None, ge=0, le=60)
+    # Required when changing a signed consultation.
+    amendment_reason: str | None = None
+
+
+class ConsultationOut(ORM):
+    id: str
+    patient_id: str
+    appointment_id: str | None
+    practitioner_id: str | None
+    status: str
+    vitals: dict
+    symptoms: str
+    examination: str
+    diagnoses: list[dict]
+    procedures: list[dict]
+    treatment_plan: str
+    prescriptions: list[dict]
+    follow_up: str
+    sick_note_days: int | None
+    practitioner_name: str = ""
+    version: int
+    signed_at: datetime | None
+    created_at: datetime
+
+
+class VersionOut(ORM):
+    version: int
+    snapshot: dict
+    edited_by: str
+    reason: str | None
+    edited_at: datetime
+
+
+# --- billing ------------------------------------------------------------
+class TariffIn(BaseModel):
+    code: str
+    description: str
+    amount_cents: int = Field(ge=0)
+
+
+class TariffOut(ORM):
+    code: str
+    description: str
+    amount_cents: int
+
+
+class InvoiceLineIn(BaseModel):
+    code: str
+    description: str
+    quantity: int = Field(default=1, ge=1)
+    unit_cents: int = Field(ge=0)
+
+
+class InvoiceLineOut(ORM):
+    code: str
+    description: str
+    quantity: int
+    unit_cents: int
+
+
+class InvoiceUpdate(BaseModel):
+    lines: list[InvoiceLineIn] | None = None
+    medical_aid_estimate_cents: int | None = Field(default=None, ge=0)
+
+
+class PaymentIn(BaseModel):
+    amount_cents: int = Field(gt=0)
+    method: str
+    reference: str | None = None
+
+
+class PaymentOut(ORM):
+    id: str
+    amount_cents: int
+    method: str
+    reference: str | None
+    received_at: datetime
+
+
+class InvoiceOut(BaseModel):
+    id: str
+    number: str
+    patient_id: str
+    patient_name: str
+    account_holder_id: str
+    consultation_id: str | None
+    status: str
+    icd10_codes: list[str]
+    lines: list[InvoiceLineOut]
+    payments: list[PaymentOut]
+    total_cents: int
+    paid_cents: int
+    balance_cents: int
+    medical_aid_estimate_cents: int
+    patient_estimate_cents: int
+    claim_status: str
+    created_at: datetime
+
+
+class CashUpOut(BaseModel):
+    date: date
+    by_method: dict[str, int]
+    total_cents: int
+    payments: int
+    invoices_approved: int
+    billed_cents: int
+
+
+class AgedDebtOut(BaseModel):
+    current: int
+    days_30: int
+    days_60: int
+    days_90_plus: int
+    total: int
+
+
+class StatementOut(BaseModel):
+    invoices: list[InvoiceOut]
+    balance_cents: int

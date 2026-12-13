@@ -1,20 +1,18 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import StaffNav from "../StaffNav";
-import { API_URL, api, formatTime, getToken, type Appointment, type QueueEntry } from "@/lib/api";
+import { API_URL, api, formatTime, getToken, label, type Appointment, type QueueEntry } from "@/lib/api";
+import { useStaff } from "@/lib/useStaff";
 
 const NEXT_STEP: Record<string, { label: string; status: string } | undefined> = {
   booked: { label: "Check in", status: "checked_in" },
   confirmed: { label: "Check in", status: "checked_in" },
-  checked_in: { label: "To nurse", status: "with_nurse" },
-  with_nurse: { label: "To doctor", status: "with_doctor" },
-  with_doctor: { label: "Complete", status: "completed" },
 };
 
 export default function ReceptionDashboard() {
-  const router = useRouter();
+  const me = useStaff();
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [queue, setQueue] = useState<QueueEntry[]>([]);
   const [error, setError] = useState("");
@@ -28,35 +26,38 @@ export default function ReceptionDashboard() {
       setAppointments(a);
       setQueue(q);
     } catch (err) {
-      if (!getToken()) router.push("/");
-      else setError((err as Error).message);
+      setError((err as Error).message);
     }
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     const token = getToken();
-    if (!token) { router.push("/"); return; }
+    if (!me || !token) return;
     load();
-    // Live updates: anything that changes the queue triggers a refresh.
+    // Live updates: any queue change on any screen refreshes this one.
     const ws = new WebSocket(`${API_URL.replace(/^http/, "ws")}/ws/queue?token=${token}`);
     ws.onmessage = () => load();
     const ping = setInterval(() => ws.readyState === 1 && ws.send("ping"), 25_000);
     return () => { clearInterval(ping); ws.close(); };
-  }, [load, router]);
+  }, [load, me]);
 
-  async function advance(a: Appointment, status: string) {
+  async function setStatus(a: Appointment, status: string) {
     await api(`/appointments/${a.id}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
     load();
   }
 
+  const clinician = me?.role === "doctor" || me?.role === "nurse";
   const count = (s: string) => appointments.filter((a) => a.status === s).length;
 
   return (
     <>
-      <StaffNav />
+      <StaffNav me={me} />
       <main>
-        <h1>Today</h1>
-        {error && <p className="error">{error}</p>}
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <h1 style={{ flex: "1 1 auto" }}>Today</h1>
+          <Link href="/book" style={{ flex: "0 0 auto" }}><button>Book / walk-in</button></Link>
+        </div>
+        {error && <p className="alert">{error}</p>}
         <div className="grid">
           <div className="card"><div className="stat">{appointments.length}</div>Booked</div>
           <div className="card"><div className="stat">{queue.length}</div>Waiting</div>
@@ -68,14 +69,19 @@ export default function ReceptionDashboard() {
           <h2>Waiting room</h2>
           {queue.length === 0 ? <p className="muted">Nobody waiting.</p> : (
             <table>
-              <thead><tr><th>#</th><th>Patient</th><th>Status</th><th>Est. wait</th></tr></thead>
+              <thead><tr><th>#</th><th>Patient</th><th>Status</th><th>Est. wait</th><th /></tr></thead>
               <tbody>
                 {queue.map((q, i) => (
                   <tr key={q.appointment.id}>
                     <td>{i + 1}</td>
-                    <td>{q.patient_name}</td>
-                    <td><span className="pill">{q.appointment.status.replace("_", " ")}</span></td>
+                    <td><Link href={`/patients/${q.appointment.patient_id}`}>{q.patient_name}</Link></td>
+                    <td><span className="pill">{label(q.appointment.status)}</span></td>
                     <td>{q.estimated_wait_minutes} min</td>
+                    <td>{clinician && (
+                      <Link href={`/consult/${q.appointment.id}`}>
+                        <button className="small">{me?.role === "nurse" ? "Take vitals" : "Consult"}</button>
+                      </Link>
+                    )}</td>
                   </tr>
                 ))}
               </tbody>
@@ -85,19 +91,26 @@ export default function ReceptionDashboard() {
 
         <section className="card">
           <h2>Appointments</h2>
+          {appointments.length === 0 && <p className="muted">No appointments today.</p>}
           <table>
-            <thead><tr><th>Time</th><th>Type</th><th>Ref</th><th>Booked via</th><th>Status</th><th /></tr></thead>
             <tbody>
               {appointments.map((a) => {
                 const next = NEXT_STEP[a.status];
                 return (
                   <tr key={a.id}>
                     <td>{formatTime(a.starts_at)}</td>
+                    <td><Link href={`/patients/${a.patient_id}`}>{a.patient_name}</Link></td>
                     <td>{a.consultation_type}</td>
                     <td><code>{a.reference}</code></td>
-                    <td className="muted">{a.source.replace("_", " ")}</td>
-                    <td><span className="pill">{a.status.replace("_", " ")}</span></td>
-                    <td>{next && <button onClick={() => advance(a, next.status)}>{next.label}</button>}</td>
+                    <td className="muted">{label(a.source)}</td>
+                    <td><span className="pill">{label(a.status)}</span></td>
+                    <td className="row" style={{ gap: 4 }}>
+                      {next && <button className="small" onClick={() => setStatus(a, next.status)}>{next.label}</button>}
+                      {next && <button className="small secondary" onClick={() => setStatus(a, "no_show")}>No-show</button>}
+                      {clinician && ["checked_in", "with_nurse", "with_doctor"].includes(a.status) && (
+                        <Link href={`/consult/${a.id}`}><button className="small">Open</button></Link>
+                      )}
+                    </td>
                   </tr>
                 );
               })}

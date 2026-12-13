@@ -7,13 +7,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import get_settings
 from .db import Base, engine
 from .realtime import hub
-from .routers import appointments, auth, checkin, patients, portal
+from .routers import appointments, auth, billing, checkin, consultations, patients, portal, staff
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # Development convenience. Use Alembic migrations before going live.
-    Base.metadata.create_all(engine)
+    # Quick-look mode with SQLite creates tables automatically. PostgreSQL
+    # databases are managed by Alembic migrations: `alembic upgrade head`.
+    if engine.url.get_backend_name() == "sqlite":
+        Base.metadata.create_all(engine)
     yield
 
 
@@ -32,7 +34,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth, patients, appointments, checkin, portal):
+for r in (auth, staff, patients, appointments, checkin, consultations, billing, portal):
     app.include_router(r.router)
 
 

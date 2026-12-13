@@ -9,7 +9,7 @@ from .. import audit
 from ..db import get_db
 from ..models import Patient, StaffUser
 from ..phone import normalise_za_mobile
-from ..schemas import PatientCreated, PatientIn, PatientOut
+from ..schemas import PatientCreated, PatientIn, PatientOut, PatientUpdate
 from ..security import FRONT_DESK, require_roles
 from ..services import find_duplicates
 
@@ -80,3 +80,18 @@ def dependants(patient_id: str, user: Staff, db: DB):
         Patient.practice_id == user.practice_id, Patient.guardian_patient_id == patient_id
     )
     return list(db.scalars(stmt))
+
+
+@router.patch("/{patient_id}", response_model=PatientOut)
+def update_patient(patient_id: str, body: PatientUpdate, user: Staff, db: DB):
+    p = get_patient(db, user.practice_id, patient_id)
+    changes = body.model_dump(exclude_unset=True)
+    for k in ("mobile_number", "proxy_mobile"):
+        if k in changes:
+            changes[k] = normalise_za_mobile(changes[k])
+    for k, v in changes.items():
+        setattr(p, k, v)
+    audit.record(db, practice_id=user.practice_id, actor=user.id, action="update",
+                 entity="patient", entity_id=p.id, detail={"fields": sorted(changes)})
+    db.commit()
+    return p

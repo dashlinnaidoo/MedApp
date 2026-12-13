@@ -102,6 +102,7 @@ function Home({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const [family, setFamily] = useState<Patient[]>([]);
   const [appts, setAppts] = useState<Appointment[]>([]);
   const [booking, setBooking] = useState(false);
+  const [balance, setBalance] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -111,6 +112,8 @@ function Home({ token, onSignOut }: { token: string; onSignOut: () => void }) {
         api<Appointment[]>("/portal/appointments", {}, token),
       ]);
       setMe(m); setFamily(f); setAppts(a);
+      const st = await api<{ balance_cents: number }>("/portal/statement", {}, token);
+      setBalance(st.balance_cents);
     } catch (e) {
       if ((e as { status?: number }).status === 401) onSignOut();
     }
@@ -150,38 +153,63 @@ function Home({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       ))}
 
       <Button title="Book an appointment" onPress={() => setBooking(true)} />
+
+      <Text style={s.h2}>My account</Text>
+      <View style={s.card}>
+        <Text style={s.body}>Amount owing</Text>
+        <Text style={s.big}>R {(balance / 100).toFixed(2)}</Text>
+        <Text style={s.body}>Pay at reception by card, cash or EFT.</Text>
+      </View>
+
+      <Text style={s.h2}>Need help?</Text>
+      <Text style={s.body}>Phone the practice and reception can book or change appointments for you.</Text>
       <Button title="Sign out" variant="secondary" onPress={onSignOut} />
     </ScrollView>
   );
 }
 
-/** Simple slot picker. Replace with real availability from the API once
- *  practitioner calendars are added. */
-function upcomingSlots(): Date[] {
-  const slots: Date[] = [];
+type Practitioner = { id: string; full_name: string };
+
+function nextDays(n: number): Date[] {
+  const days: Date[] = [];
   const d = new Date();
-  while (slots.length < 12) {
-    d.setDate(d.getDate() + 1);
-    if (d.getDay() === 0 || d.getDay() === 6) continue;
-    for (const h of [9, 11, 14, 16]) {
-      const slot = new Date(d);
-      slot.setHours(h, 0, 0, 0);
-      slots.push(slot);
-    }
+  for (let i = 0; i < n; i++) {
+    days.push(new Date(d.getFullYear(), d.getMonth(), d.getDate() + i));
   }
-  return slots;
+  return days;
 }
+
+const isoDay = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 function Book({ token, people, onDone }: { token: string; people: Patient[]; onDone: () => void }) {
   const [forId, setForId] = useState(people[0]?.id);
+  const [doctors, setDoctors] = useState<Practitioner[]>([]);
+  const [doctorId, setDoctorId] = useState<string>();
+  const [day, setDay] = useState(nextDays(1)[0]);
+  const [slots, setSlots] = useState<string[] | null>(null);
   const [error, setError] = useState("");
 
-  async function book(slot: Date) {
+  useEffect(() => {
+    api<Practitioner[]>("/portal/practitioners", {}, token).then((d) => {
+      setDoctors(d);
+      if (d[0]) setDoctorId(d[0].id);
+    });
+  }, [token]);
+
+  useEffect(() => {
+    if (!doctorId) return;
+    setSlots(null);
+    api<string[]>(`/portal/availability?practitioner_id=${doctorId}&day=${isoDay(day)}`, {}, token)
+      .then(setSlots).catch(() => setSlots([]));
+  }, [doctorId, day, token]);
+
+  async function book(slot: string) {
     setError("");
     try {
       await api("/portal/appointments?source=patient_app", {
         method: "POST",
-        body: JSON.stringify({ starts_at: slot.toISOString(), for_patient_id: forId }),
+        body: JSON.stringify({ starts_at: slot, practitioner_id: doctorId, for_patient_id: forId }),
       }, token);
       onDone();
     } catch (e) {
@@ -201,11 +229,33 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
           ))}
         </>
       )}
-      <Text style={s.label}>Choose a time</Text>
-      {upcomingSlots().map((slot) => (
-        <Button key={slot.toISOString()} variant="secondary" onPress={() => book(slot)}
-          title={slot.toLocaleString("en-ZA", { weekday: "short", day: "numeric", month: "short",
-            hour: "2-digit", minute: "2-digit" })} />
+      {doctors.length > 1 && (
+        <>
+          <Text style={s.label}>Doctor</Text>
+          {doctors.map((d) => (
+            <Button key={d.id} title={d.full_name} variant={d.id === doctorId ? "primary" : "secondary"}
+              onPress={() => setDoctorId(d.id)} />
+          ))}
+        </>
+      )}
+      <Text style={s.label}>Day</Text>
+      <ScrollView horizontal contentContainerStyle={{ gap: 8 }}>
+        {nextDays(14).map((d) => (
+          <Pressable key={isoDay(d)} onPress={() => setDay(d)} accessibilityRole="button"
+            style={[s.dayChip, isoDay(d) === isoDay(day) && s.dayChipOn]}>
+            <Text style={[s.body, isoDay(d) === isoDay(day) && { color: "#fff" }]}>
+              {d.toLocaleDateString("en-ZA", { weekday: "short" })}
+            </Text>
+            <Text style={[s.big, isoDay(d) === isoDay(day) && { color: "#fff" }]}>{d.getDate()}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+      <Text style={s.label}>Time</Text>
+      {slots === null && <ActivityIndicator />}
+      {slots?.length === 0 && <Text style={s.body}>No open times on this day. Try another day.</Text>}
+      {slots?.map((slot) => (
+        <Button key={slot} variant="secondary" onPress={() => book(slot)}
+          title={new Date(slot).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" })} />
       ))}
       {!!error && <Text style={s.error}>{error}</Text>}
       <Button title="Back" variant="secondary" onPress={onDone} />
@@ -240,5 +290,8 @@ const s = StyleSheet.create({
   card: { backgroundColor: "#fff", borderRadius: 12, padding: 16, gap: 8, borderWidth: 1, borderColor: "#dde2e8" },
   button: { backgroundColor: "#0f6e6e", borderRadius: 10, paddingVertical: 16, alignItems: "center", minHeight: 56 },
   buttonSecondary: { backgroundColor: "#e8eef0" },
+  dayChip: { backgroundColor: "#fff", borderWidth: 1, borderColor: "#dde2e8", borderRadius: 10,
+    paddingVertical: 10, paddingHorizontal: 14, alignItems: "center", minWidth: 64 },
+  dayChipOn: { backgroundColor: "#0f6e6e", borderColor: "#0f6e6e" },
   buttonText: { color: "#fff", fontSize: 20, fontWeight: "600" },
 });

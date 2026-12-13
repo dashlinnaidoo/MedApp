@@ -1,69 +1,126 @@
 # MediFlow Practice
 
-Practice management for South African private practices: patient registration, appointments,
-a live waiting-room queue, and a patient app, with medical aid claims and billing to follow.
+Practice management for South African private practices. It covers patient registration,
+appointments and the live waiting room, doctor consultations, invoicing and payments, and a
+patient app for iPhone and Android. Patients without a smartphone are fully supported.
 
-This is the **Phase 1 MVP foundation** from the project specification.
+This is the complete **Phase 1 (MVP)** from the project specification. The
+[launch plan](docs/LAUNCH.md) lists what's still needed before real patients use it, and what
+Phase 2 adds.
 
 | Folder | What it is | Tech |
 |---|---|---|
-| `api/` | Backend API | Python, FastAPI, PostgreSQL |
+| `api/` | Backend API and database | Python, FastAPI, PostgreSQL |
 | `web/` | Practice app for staff, waiting-room kiosk, patient web portal | TypeScript, Next.js |
 | `mobile/` | Patient app for the App Store and Google Play | TypeScript, React Native (Expo) |
-| `docs/` | [Technology choices](docs/ARCHITECTURE.md) and [launch plan](docs/LAUNCH.md) | |
+| `docs/` | [Technology choices](docs/ARCHITECTURE.md), [testing on a phone](docs/TESTING_ON_A_PHONE.md), [launch plan](docs/LAUNCH.md) | |
 
-## What works today
-- Staff sign-in with roles (doctor, nurse, receptionist, billing, manager, admin) and optional MFA
-- Patient registration by reception or by the patient, with duplicate detection and POPIA consent
-- Dependants (children, elderly family) managed from a parent or caregiver's account
-- Appointments, walk-ins, and a live waiting-room queue with estimated waits
-- Kiosk check-in with a booking code or ID number, so no phone is needed
-- Patient app and web portal: SMS-code sign-in, view, book and cancel appointments
-- Messages routed by each patient's preference: app, SMS, WhatsApp, email, a caregiver, or printed card
-- Audit log of every view and change to patient records
+## What it does
 
-## Run it locally
+**Reception**
+- Today's list and live waiting room, updating on every screen as patients move through
+- Book from doctors' open slots, phone bookings, walk-ins, no-shows
+- Register patients (with duplicate warnings and POPIA consent) and their dependants
+- Waiting-room kiosk: patients check in with their booking code or ID number
 
-You need Python 3.12+, Node.js 22+, and Docker (for PostgreSQL).
+**Doctors and nurses**
+- Consultation screen: vitals, symptoms, examination, ICD-10 diagnosis search, treatment,
+  prescriptions, sick-note days, billing items
+- Nurses record vitals and symptoms; only doctors diagnose, prescribe and sign
+- Every change is versioned. Changing a signed record needs a reason.
+- Patient medical timeline with allergy alerts
+- Printable consultation summary, prescription and medical certificate
 
-```bash
-# 1. Database + API
-docker compose up -d db redis
+**Billing**
+- Signing a consultation creates a draft invoice from the practice price list
+- Approve, void, record payments (card, cash, EFT, medical aid), with protection against
+  duplicate payments and overpayments
+- Estimated medical aid and patient portions, kept separate from confirmed claim results
+- Manual claim status tracking (submitted, accepted, rejected) until Phase 2 connects a claims switch
+- Daily cash-up and outstanding accounts by age
+
+**Practice manager**
+- Add and deactivate staff, set roles and doctors' working hours
+- Authenticator-app MFA for any staff member
+
+**Patients** (mobile app and web portal)
+- Sign in with a code sent by SMS, so there's no password to remember
+- Book from real open times, cancel, and book for children or elderly family
+- See their account balance
+- Messages go by app, SMS, WhatsApp, email, a caregiver's phone, or a printed card for
+  patients with no phone
+
+## Run it on your computer (Windows)
+
+You need **Python 3.12+** ([python.org](https://www.python.org/downloads/)) and
+**Node.js 22+** ([nodejs.org](https://nodejs.org/)). Docker is optional.
+
+Open three PowerShell windows in the project folder.
+
+**Window 1: the API**
+```powershell
 cd api
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+python -m venv .venv
+.venv\Scripts\activate
 pip install -e ".[dev]"
-cp .env.example .env
-python -m app.seed          # demo practice with made-up patients; prints the practice id
-uvicorn app.main:app --reload
-# API docs: http://localhost:8000/docs
-
-# 2. Practice web app (new terminal)
-cd web
-cp .env.example .env.local  # paste the practice id from the seed step
-npm install
-npm run dev                 # http://localhost:3000  (reception@demo.test / demo-password-123)
-
-# 3. Patient app (new terminal)
-cd mobile
-cp .env.example .env        # your computer's LAN IP + the practice id
-npm install
-npx expo start              # scan the QR code with the Expo Go app on your phone
+python -m app.seed
+uvicorn app.main:app --reload --host 0.0.0.0
 ```
+`python -m app.seed` creates a demo practice with made-up patients. Without a `.env` file the
+API uses a local SQLite file, which is fine for trying it out. To use PostgreSQL instead, see
+[Using PostgreSQL](#using-postgresql). API docs open at http://localhost:8000/docs.
 
-Without Docker, the API falls back to a local SQLite file, which is fine for a quick look.
+**Window 2: the practice web app**
+```powershell
+cd web
+copy .env.example .env.local
+npm install
+npm run dev
+```
+Open http://localhost:3000 and sign in. Every demo account uses the password `demo-password-123`:
+
+| Role | Email |
+|---|---|
+| Receptionist | reception@demo.test |
+| Doctor | doctor@demo.test |
+| Nurse | nurse@demo.test |
+| Billing | billing@demo.test |
+| Practice manager | manager@demo.test |
+
+**Window 3: the patient app.** See [docs/TESTING_ON_A_PHONE.md](docs/TESTING_ON_A_PHONE.md).
+
+### Try a full visit
+1. As **reception**: on *Today*, click *Check in* for Sarah. Or open *Kiosk* and check Joseph in
+   with ID `4809020000000` and birth date `1948-09-02`.
+2. As **doctor** (use a private browser window): click *Consult* next to Sarah, add vitals, search
+   "hypertension" for the diagnosis, add a prescription and the `0190` billing item, then *Sign and finish*.
+   Open *Print documents* for the prescription and sick note.
+3. As **billing**: approve the draft invoice under *To approve*, record a payment under
+   *Outstanding*, then check *Cash-up & reports*.
+4. As **patient**: open http://localhost:3000/portal and sign in with `082 000 0001`. The SMS code is
+   printed in the API window (no real SMS is sent in development).
+
+### Send appointment reminders
+```powershell
+cd api; .venv\Scripts\activate; python -m app.jobs reminders
+```
+In production, run this every 15 minutes with a scheduler.
+
+## Using PostgreSQL
+```powershell
+docker compose up -d db
+cd api
+copy .env.example .env      # then uncomment the DATABASE_URL line
+alembic upgrade head        # creates the tables
+python -m app.seed
+```
+Schema changes are made with Alembic: change `app/models.py`, then
+`alembic revision --autogenerate -m "what changed"` and `alembic upgrade head`.
 
 ## Tests
-```bash
-cd api && pytest      # 14 tests: roles, practice data separation, kiosk, SMS sign-in, dependants
-cd web && npm run build
-cd mobile && npm run typecheck
+```powershell
+cd api; pytest                  # 18 tests: roles, data separation, consultations, billing, booking, reminders
+cd web; npm run build
+cd mobile; npm run typecheck
 ```
-
-## Next steps (Phase 1 remaining)
-1. Consultation notes with ICD-10 codes and version history
-2. Invoicing and payment tracking, daily cash-up
-3. Practitioner calendars and real slot availability
-4. Background jobs for reminders (Redis queue) and a real SMS provider
-5. Alembic migrations and PostgreSQL row-level security
-
-See [docs/LAUNCH.md](docs/LAUNCH.md) for deployment and app store steps.
+GitHub Actions runs all of these on every push, including the API tests on PostgreSQL.

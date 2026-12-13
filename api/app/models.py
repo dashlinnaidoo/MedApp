@@ -8,7 +8,7 @@ PostgreSQL row-level security on ``practice_id`` as a second line of defence.
 
 import enum
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 
 from sqlalchemy import (
     JSON,
@@ -20,6 +20,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    Time,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -164,9 +165,14 @@ class Appointment(Base):
     # without a smartphone can check in at the kiosk or front desk.
     reference: Mapped[str] = mapped_column(String(8), index=True)
     checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     patient: Mapped[Patient] = relationship(back_populates="appointments")
+
+    @property
+    def patient_name(self) -> str:
+        return f"{self.patient.first_name} {self.patient.last_name}"
 
 
 class AuditLog(Base):
@@ -210,3 +216,154 @@ class PatientLoginCode(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used: Mapped[bool] = mapped_column(Boolean, default=False)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
+
+
+# --- Phase 1 completion: calendars, consultations, billing ---------------
+
+
+class PractitionerSchedule(Base):
+    """Weekly working hours for a practitioner, used to offer open slots."""
+
+    __tablename__ = "practitioner_schedules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    practice_id: Mapped[str] = mapped_column(ForeignKey("practices.id"), index=True)
+    practitioner_id: Mapped[str] = mapped_column(ForeignKey("staff_users.id"), index=True)
+    weekday: Mapped[int] = mapped_column(Integer)  # 0 = Monday
+    start_time: Mapped[time] = mapped_column(Time)
+    end_time: Mapped[time] = mapped_column(Time)
+    slot_minutes: Mapped[int] = mapped_column(Integer, default=15)
+
+
+class ConsultationStatus(str, enum.Enum):
+    draft = "draft"
+    signed = "signed"
+
+
+class Consultation(Base):
+    """A clinical encounter. The current content lives here; every save also
+    writes a ConsultationVersion so amendments stay traceable (spec 4.4)."""
+
+    __tablename__ = "consultations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    practice_id: Mapped[str] = mapped_column(ForeignKey("practices.id"), index=True)
+    patient_id: Mapped[str] = mapped_column(ForeignKey("patients.id"), index=True)
+    appointment_id: Mapped[str | None] = mapped_column(ForeignKey("appointments.id"))
+    practitioner_id: Mapped[str | None] = mapped_column(ForeignKey("staff_users.id"))
+    status: Mapped[ConsultationStatus] = mapped_column(
+        Enum(ConsultationStatus), default=ConsultationStatus.draft
+    )
+    vitals: Mapped[dict] = mapped_column(JSON, default=dict)
+    symptoms: Mapped[str] = mapped_column(Text, default="")
+    examination: Mapped[str] = mapped_column(Text, default="")
+    diagnoses: Mapped[list] = mapped_column(JSON, default=list)  # [{code, description}]
+    procedures: Mapped[list] = mapped_column(JSON, default=list)  # [{code, description, quantity}]
+    treatment_plan: Mapped[str] = mapped_column(Text, default="")
+    prescriptions: Mapped[list] = mapped_column(JSON, default=list)  # [{medicine, dose, instructions}]
+    follow_up: Mapped[str] = mapped_column(Text, default="")
+    sick_note_days: Mapped[int | None] = mapped_column(Integer)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    signed_by: Mapped[str | None] = mapped_column(String(36))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    practitioner: Mapped["StaffUser | None"] = relationship()
+
+    @property
+    def practitioner_name(self) -> str:
+        return self.practitioner.full_name if self.practitioner else ""
+
+
+class ConsultationVersion(Base):
+    __tablename__ = "consultation_versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    consultation_id: Mapped[str] = mapped_column(ForeignKey("consultations.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    edited_by: Mapped[str] = mapped_column(String(36))
+    reason: Mapped[str | None] = mapped_column(Text)
+    edited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Tariff(Base):
+    """Practice price list (procedure / consultation codes and amounts)."""
+
+    __tablename__ = "tariffs"
+    __table_args__ = (UniqueConstraint("practice_id", "code"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    practice_id: Mapped[str] = mapped_column(ForeignKey("practices.id"), index=True)
+    code: Mapped[str] = mapped_column(String(20))
+    description: Mapped[str] = mapped_column(String(200))
+    amount_cents: Mapped[int] = mapped_column(Integer)
+
+
+class InvoiceStatus(str, enum.Enum):
+    draft = "draft"          # generated from the consultation, awaiting approval
+    approved = "approved"    # final; can be paid and (later) claimed
+    void = "void"
+
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    practice_id: Mapped[str] = mapped_column(ForeignKey("practices.id"), index=True)
+    patient_id: Mapped[str] = mapped_column(ForeignKey("patients.id"), index=True)
+    # The main member responsible for the account (guardian for dependants).
+    account_holder_id: Mapped[str] = mapped_column(ForeignKey("patients.id"), index=True)
+    consultation_id: Mapped[str | None] = mapped_column(ForeignKey("consultations.id"), unique=True)
+    number: Mapped[str] = mapped_column(String(20), index=True)
+    status: Mapped[InvoiceStatus] = mapped_column(Enum(InvoiceStatus), default=InvoiceStatus.draft)
+    icd10_codes: Mapped[list] = mapped_column(JSON, default=list)
+    # Expected split. The medical aid share is an estimate until a claim is
+    # settled (spec 4.3: estimate vs. confirmed outcome must be distinct).
+    medical_aid_estimate_cents: Mapped[int] = mapped_column(Integer, default=0)
+    claim_status: Mapped[str] = mapped_column(String(20), default="not_submitted")
+    approved_by: Mapped[str | None] = mapped_column(String(36))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    lines: Mapped[list["InvoiceLine"]] = relationship(
+        back_populates="invoice", cascade="all, delete-orphan", order_by="InvoiceLine.id"
+    )
+    payments: Mapped[list["Payment"]] = relationship(back_populates="invoice", order_by="Payment.id")
+
+
+class InvoiceLine(Base):
+    __tablename__ = "invoice_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    invoice_id: Mapped[str] = mapped_column(ForeignKey("invoices.id"), index=True)
+    code: Mapped[str] = mapped_column(String(20))
+    description: Mapped[str] = mapped_column(String(200))
+    quantity: Mapped[int] = mapped_column(Integer, default=1)
+    unit_cents: Mapped[int] = mapped_column(Integer)
+
+    invoice: Mapped[Invoice] = relationship(back_populates="lines")
+
+
+class PaymentMethod(str, enum.Enum):
+    cash = "cash"
+    card = "card"
+    eft = "eft"
+    online = "online"
+    medical_aid = "medical_aid"
+    credit_note = "credit_note"
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    practice_id: Mapped[str] = mapped_column(ForeignKey("practices.id"), index=True)
+    invoice_id: Mapped[str] = mapped_column(ForeignKey("invoices.id"), index=True)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    method: Mapped[PaymentMethod] = mapped_column(Enum(PaymentMethod))
+    reference: Mapped[str | None] = mapped_column(String(100))
+    received_by: Mapped[str] = mapped_column(String(100))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    invoice: Mapped[Invoice] = relationship(back_populates="payments")

@@ -12,7 +12,7 @@ from ..notifications import send_to_patient
 from ..realtime import hub
 from ..schemas import AppointmentIn, AppointmentOut, QueueEntry, StatusIn
 from ..security import FRONT_DESK, require_roles
-from ..services import day_bounds, estimate_wait, new_reference, waiting_queue
+from ..services import day_bounds, estimate_wait, local_when, new_reference, waiting_queue
 from .patients import get_patient
 
 router = APIRouter(prefix="/appointments", tags=["appointments"])
@@ -21,7 +21,7 @@ DB = Annotated[Session, Depends(get_db)]
 
 
 def booking_message(appt: Appointment) -> str:
-    when = appt.starts_at.strftime("%a %d %b at %H:%M")
+    when = local_when(appt.starts_at)
     return (
         f"Your appointment is booked for {when}. Ref {appt.reference}. "
         "Show this code or your ID at reception to check in."
@@ -43,7 +43,13 @@ def create_appointment(db: Session, practice_id: str, patient: Patient, **fields
 
 @router.post("", response_model=AppointmentOut, status_code=201)
 def book(body: AppointmentIn, user: Staff, db: DB):
+    """Reception booking. Reception may double-book (e.g. emergencies), unlike
+    patients, who can only pick open slots."""
     patient = get_patient(db, user.practice_id, body.patient_id)
+    if body.practitioner_id:
+        doc = db.get(StaffUser, body.practitioner_id)
+        if doc is None or doc.practice_id != user.practice_id:
+            raise HTTPException(404, "Practitioner not found")
     appt = create_appointment(db, user.practice_id, patient, **body.model_dump(exclude={"patient_id"}))
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="create",
                  entity="appointment", entity_id=appt.id)
@@ -93,3 +99,10 @@ def set_status(appointment_id: str, body: StatusIn, user: Staff, db: DB):
     hub.notify(user.practice_id, {"type": "queue.changed", "id": appt.id,
                                   "status": appt.status.value})
     return appt
+
+
+@router.get("/by-patient/{patient_id}", response_model=list[AppointmentOut])
+def for_patient(patient_id: str, user: Staff, db: DB):
+    get_patient(db, user.practice_id, patient_id)
+    return list(db.scalars(select(Appointment).where(Appointment.patient_id == patient_id)
+                           .order_by(Appointment.starts_at.desc())))

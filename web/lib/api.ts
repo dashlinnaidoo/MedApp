@@ -11,6 +11,7 @@ export type Appointment = {
   source: string;
   reference: string;
   checked_in_at: string | null;
+  patient_name: string;
 };
 
 export type QueueEntry = {
@@ -52,6 +53,58 @@ export async function api<T>(path: string, init: RequestInit = {}, token = getTo
   return res.json() as Promise<T>;
 }
 
+// Show times in the practice's time zone, whatever the computer is set to.
+export const TIME_ZONE = process.env.NEXT_PUBLIC_TIME_ZONE ?? "Africa/Johannesburg";
+
 export function formatTime(iso: string) {
-  return new Date(iso).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit", timeZone: TIME_ZONE });
+}
+
+export type Role =
+  | "doctor" | "receptionist" | "nurse" | "billing_admin" | "practice_manager" | "system_admin";
+
+export type Me = { id: string; practice_id: string; email: string; full_name: string; role: Role };
+
+export type Patient = {
+  id: string; first_name: string; last_name: string; date_of_birth: string;
+  id_number: string | null; mobile_number: string | null; email: string | null;
+  contact_channel: string; proxy_name: string | null; proxy_mobile: string | null;
+  guardian_patient_id: string | null; medical_aid_scheme: string | null; medical_aid_plan: string | null;
+  medical_aid_number: string | null; dependant_code: string | null;
+  allergies: string[]; chronic_conditions: string[]; registered_by_staff: boolean;
+};
+
+export type Practitioner = { id: string; full_name: string };
+
+export type Invoice = {
+  id: string; number: string; patient_id: string; patient_name: string; status: string;
+  icd10_codes: string[]; lines: { code: string; description: string; quantity: number; unit_cents: number }[];
+  payments: { id: string; amount_cents: number; method: string; reference: string | null; received_at: string }[];
+  total_cents: number; paid_cents: number; balance_cents: number;
+  medical_aid_estimate_cents: number; patient_estimate_cents: number; claim_status: string; created_at: string;
+};
+
+export type Consultation = {
+  id: string; patient_id: string; appointment_id: string | null; status: "draft" | "signed";
+  vitals: Record<string, number | null>; symptoms: string; examination: string;
+  diagnoses: { code: string; description: string }[];
+  procedures: { code: string; description: string; quantity: number }[];
+  treatment_plan: string; prescriptions: { medicine: string; dose: string; instructions: string }[];
+  follow_up: string; sick_note_days: number | null; practitioner_name: string; version: number; signed_at: string | null; created_at: string;
+};
+
+export const CLINICAL: Role[] = ["doctor", "nurse"];
+export const FRONT_DESK: Role[] = ["receptionist", "nurse", "doctor", "practice_manager", "system_admin"];
+export const CASHIER: Role[] = ["billing_admin", "practice_manager", "receptionist", "system_admin"];
+
+export function rands(cents: number) {
+  return `R ${(cents / 100).toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric", timeZone: TIME_ZONE });
+}
+
+export function label(s: string) {
+  return s.replaceAll("_", " ");
 }

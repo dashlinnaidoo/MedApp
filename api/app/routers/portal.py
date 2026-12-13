@@ -6,7 +6,7 @@ kiosk or on a family member's device.
 """
 
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 
 import bcrypt
@@ -17,18 +17,24 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import audit
+from ..billing import to_out
 from ..config import get_settings
 from ..db import get_db
 from ..models import (
     Appointment,
     AppointmentStatus,
     BookingSource,
+    Invoice,
+    InvoiceStatus,
     Patient,
     PatientLoginCode,
     Practice,
+    Role,
+    StaffUser,
 )
 from ..notifications import send_sms
 from ..phone import normalise_za_mobile
+from ..scheduling import is_open, open_slots
 from ..schemas import (
     AppointmentOut,
     OtpRequestIn,
@@ -36,6 +42,9 @@ from ..schemas import (
     PatientBookingIn,
     PatientIn,
     PatientOut,
+    PatientUpdate,
+    PractitionerOut,
+    StatementOut,
     TokenOut,
 )
 from .appointments import create_appointment
@@ -176,6 +185,10 @@ def book(body: PatientBookingIn, patient: Me, db: DB, source: BookingSource = Bo
     target_id = body.for_patient_id or patient.id
     if target_id not in _allowed_patient_ids(db, patient):
         raise HTTPException(403, "You can only book for yourself or your dependants")
+    if not body.practitioner_id:
+        raise HTTPException(422, "Choose a doctor")
+    if not is_open(db, patient.practice_id, body.practitioner_id, body.starts_at):
+        raise HTTPException(409, "That time is no longer available. Please pick another.")
     target = db.get(Patient, target_id)
     appt = create_appointment(db, patient.practice_id, target, starts_at=body.starts_at,
                               consultation_type=body.consultation_type,
@@ -198,3 +211,45 @@ def cancel(appointment_id: str, patient: Me, db: DB):
                  action="cancel", entity="appointment", entity_id=appt.id)
     db.commit()
     return appt
+
+
+@router.patch("/me", response_model=PatientOut)
+def update_me(body: PatientUpdate, patient: Me, db: DB):
+    """Patients keep their own contact and medical aid details up to date."""
+    changes = body.model_dump(exclude_unset=True, exclude={"allergies", "chronic_conditions"})
+    for k in ("mobile_number", "proxy_mobile"):
+        if k in changes:
+            changes[k] = normalise_za_mobile(changes[k])
+    for k, v in changes.items():
+        setattr(patient, k, v)
+    audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}",
+                 action="update", entity="patient", entity_id=patient.id,
+                 detail={"fields": sorted(changes)})
+    db.commit()
+    return patient
+
+
+@router.get("/practitioners", response_model=list[PractitionerOut])
+def practitioners(patient: Me, db: DB):
+    rows = db.scalars(select(StaffUser).where(
+        StaffUser.practice_id == patient.practice_id, StaffUser.role == Role.doctor,
+        StaffUser.is_active.is_(True)))
+    return [PractitionerOut(id=u.id, full_name=u.full_name) for u in rows]
+
+
+@router.get("/availability")
+def availability(practitioner_id: str, day: date, patient: Me, db: DB) -> list[str]:
+    doc = db.get(StaffUser, practitioner_id)
+    if doc is None or doc.practice_id != patient.practice_id:
+        raise HTTPException(404, "Doctor not found")
+    return [s.isoformat() for s in open_slots(db, patient.practice_id, practitioner_id, day)]
+
+
+@router.get("/statement", response_model=StatementOut)
+def statement(patient: Me, db: DB):
+    """Approved invoices for the patient and their dependants."""
+    rows = db.scalars(select(Invoice).where(
+        Invoice.account_holder_id == patient.id,
+        Invoice.status == InvoiceStatus.approved).order_by(Invoice.created_at.desc())).all()
+    out = [to_out(db, i) for i in rows]
+    return StatementOut(invoices=out, balance_cents=sum(i.balance_cents for i in out))
