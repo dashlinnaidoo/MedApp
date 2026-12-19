@@ -132,6 +132,8 @@ class Patient(Base):
     # The main member for dependants (children, elderly parents).
     guardian_patient_id: Mapped[str | None] = mapped_column(ForeignKey("patients.id"))
 
+    # "female", "male" or "other". Used for sex-specific lab reference ranges.
+    sex: Mapped[str | None] = mapped_column(String(10))
     medical_aid_scheme: Mapped[str | None] = mapped_column(String(100))
     medical_aid_plan: Mapped[str | None] = mapped_column(String(100))
     medical_aid_number: Mapped[str | None] = mapped_column(String(50))
@@ -264,6 +266,8 @@ class Consultation(Base):
     prescriptions: Mapped[list] = mapped_column(JSON, default=list)  # [{medicine, dose, instructions}]
     follow_up: Mapped[str] = mapped_column(Text, default="")
     sick_note_days: Mapped[int | None] = mapped_column(Integer)
+    # First day the patient is booked off. Empty means the day of the consult.
+    sick_note_from: Mapped[date | None] = mapped_column(Date)
     version: Mapped[int] = mapped_column(Integer, default=1)
     signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     signed_by: Mapped[str | None] = mapped_column(String(36))
@@ -323,6 +327,8 @@ class Invoice(Base):
     # settled (spec 4.3: estimate vs. confirmed outcome must be distinct).
     medical_aid_estimate_cents: Mapped[int] = mapped_column(Integer, default=0)
     claim_status: Mapped[str] = mapped_column(String(20), default="not_submitted")
+    # e.g. the reason a medical aid rejected the claim, so it can be followed up.
+    claim_note: Mapped[str | None] = mapped_column(String(300))
     approved_by: Mapped[str | None] = mapped_column(String(36))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
@@ -389,6 +395,10 @@ class DocumentKind(str, enum.Enum):
     medical_aid_card = "medical_aid_card"
     prescription = "prescription"
     sick_note = "sick_note"
+    # The paper or PDF report behind a blood or radiology result. Patients
+    # only see these through the result, once the doctor has released it.
+    lab_report = "lab_report"
+    radiology_report = "radiology_report"
 
 
 class PatientDocument(Base):
@@ -433,3 +443,71 @@ class PatientDocument(Base):
     @property
     def added_by_patient(self) -> bool:
         return self.uploaded_by.startswith("patient:")
+
+
+class ResultKind(str, enum.Enum):
+    lab = "lab"
+    radiology = "radiology"
+
+
+class PatientResult(Base):
+    """A blood (lab) result or a radiology report in the patient's file.
+
+    Lab results hold one row per analyte in ``values``:
+    ``[{code, name, value, unit, low, high, flag}]``, with the flag worked out
+    from the saved reference range. Radiology results hold the modality, body
+    region, the radiologist's report and the impression.
+
+    Patients only see a result after a doctor has reviewed it and released it
+    with a plain-language message, so nobody reads an alarming value alone.
+    """
+
+    __tablename__ = "patient_results"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    practice_id: Mapped[str] = mapped_column(ForeignKey("practices.id"), index=True)
+    patient_id: Mapped[str] = mapped_column(ForeignKey("patients.id"), index=True)
+    kind: Mapped[ResultKind] = mapped_column(Enum(ResultKind))
+    # Date the blood was taken or the scan was done.
+    taken_on: Mapped[date] = mapped_column(Date)
+    # Lab or radiology practice, and its reference number.
+    provider: Mapped[str] = mapped_column(String(100), default="")
+    reference: Mapped[str] = mapped_column(String(50), default="")
+
+    # Lab
+    panel: Mapped[str] = mapped_column(String(100), default="")
+    values: Mapped[list] = mapped_column(JSON, default=list)
+
+    # Radiology
+    modality: Mapped[str] = mapped_column(String(50), default="")
+    body_region: Mapped[str] = mapped_column(String(50), default="")
+    laterality: Mapped[str] = mapped_column(String(20), default="")
+    radiologist: Mapped[str] = mapped_column(String(200), default="")
+    report: Mapped[str] = mapped_column(Text, default="")
+    impression: Mapped[str] = mapped_column(Text, default="")
+
+    # normal / abnormal / urgent. Worked out from the values for lab results.
+    finding: Mapped[str] = mapped_column(String(20), default="normal")
+    # Staff-only clinical comment.
+    comment: Mapped[str] = mapped_column(Text, default="")
+    document_id: Mapped[str | None] = mapped_column(ForeignKey("patient_documents.id"))
+
+    entered_by: Mapped[str] = mapped_column(String(36))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    reviewed_by: Mapped[str | None] = mapped_column(String(36))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    # What the patient sees once released.
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    patient_flag: Mapped[str | None] = mapped_column(String(20))
+    patient_note: Mapped[str] = mapped_column(Text, default="")
+
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    removed_reason: Mapped[str | None] = mapped_column(Text)
+
+    @property
+    def title(self) -> str:
+        if self.kind == ResultKind.lab:
+            return self.panel or "Blood test"
+        side = "" if self.laterality in ("", "Not applicable") else f" ({self.laterality.lower()})"
+        return f"{self.modality} {self.body_region.lower()}{side}".strip() or "Radiology report"

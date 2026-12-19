@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from .. import audit
 from .. import documents as docs
+from .. import results_catalogue as cat
 from ..billing import to_out
 from ..config import get_settings
 from ..db import get_db
@@ -31,6 +32,7 @@ from ..models import (
     PatientDevice,
     PatientDocument,
     PatientLoginCode,
+    PatientResult,
     Practice,
     Role,
     StaffUser,
@@ -50,6 +52,7 @@ from ..schemas import (
     PatientOut,
     PatientUpdate,
     PortalDocumentIn,
+    PortalResultOut,
     PractitionerOut,
     StatementOut,
     TokenOut,
@@ -299,7 +302,8 @@ def remove_device(body: DeviceIn, patient: Me, db: DB):
 
 @router.get("/documents", response_model=list[DocumentOut])
 def my_documents(patient: Me, db: DB):
-    return [docs.to_out(d) for d in docs.active_for(db, _allowed_patient_ids(db, patient))]
+    return [docs.to_out(d) for d in docs.active_for(db, _allowed_patient_ids(db, patient))
+            if d.kind not in docs.RESULT_KINDS]
 
 
 @router.post("/documents", response_model=DocumentOut, status_code=201)
@@ -308,6 +312,8 @@ def scan_my_document(body: PortalDocumentIn, patient: Me, db: DB):
     target_id = body.for_patient_id or patient.id
     if target_id not in _allowed_patient_ids(db, patient):
         raise HTTPException(403, "You can only add documents for yourself or your dependants")
+    if body.kind in docs.RESULT_KINDS:
+        raise HTTPException(422, "Please choose medical aid card, prescription or sick note")
     doc = docs.build(body, practice_id=patient.practice_id, patient_id=target_id,
                      actor=f"patient:{patient.id}",
                      actor_name=f"{patient.first_name} {patient.last_name} (patient)")
@@ -322,7 +328,8 @@ def scan_my_document(body: PortalDocumentIn, patient: Me, db: DB):
 @router.get("/documents/{document_id}/file")
 def open_my_document(document_id: str, patient: Me, db: DB):
     doc = db.get(PatientDocument, document_id)
-    if doc is None or doc.removed_at is not None or doc.patient_id not in _allowed_patient_ids(db, patient):
+    if (doc is None or doc.removed_at is not None or doc.kind in docs.RESULT_KINDS
+            or doc.patient_id not in _allowed_patient_ids(db, patient)):
         raise HTTPException(404, "Document not found")
     audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}", action="view",
                  entity="document", entity_id=doc.id)
@@ -342,3 +349,54 @@ def remove_my_document(document_id: str, patient: Me, db: DB):
     audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}", action="remove",
                  entity="document", entity_id=doc.id)
     db.commit()
+
+
+# --- blood and radiology results -------------------------------------------
+# Only results a doctor has released, with the doctor's plain-language message.
+# The staff-only clinical comment is never sent to the patient.
+
+
+def _released(db: Session, patient: Patient, result_id: str) -> PatientResult:
+    r = db.get(PatientResult, result_id)
+    if (r is None or r.removed_at is not None or r.released_at is None
+            or r.patient_id not in _allowed_patient_ids(db, patient)):
+        raise HTTPException(404, "Result not found")
+    return r
+
+
+@router.get("/results", response_model=list[PortalResultOut])
+def my_results(patient: Me, db: DB):
+    ids = _allowed_patient_ids(db, patient)
+    names = {p.id: f"{p.first_name} {p.last_name}"
+             for p in db.scalars(select(Patient).where(Patient.id.in_(ids)))}
+    stmt = (select(PatientResult)
+            .where(PatientResult.patient_id.in_(ids), PatientResult.removed_at.is_(None),
+                   PatientResult.released_at.is_not(None))
+            .order_by(PatientResult.taken_on.desc()))
+    out = []
+    for r in db.scalars(stmt):
+        out.append(PortalResultOut(
+            id=r.id, patient_id=r.patient_id, patient_name=names.get(r.patient_id, ""),
+            kind=r.kind, title=r.title, taken_on=r.taken_on, provider=r.provider,
+            values=[{k: v[k] for k in ("name", "value", "unit", "low", "high", "flag")} for v in r.values],
+            impression=r.impression, report=r.report, has_file=r.document_id is not None,
+            released_at=r.released_at, patient_flag=r.patient_flag or "normal",
+            patient_flag_label=cat.PATIENT_FLAGS.get(r.patient_flag or "normal", ""),
+            patient_note=r.patient_note,
+        ))
+    audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}", action="view",
+                 entity="results", entity_id=patient.id)
+    db.commit()
+    return out
+
+
+@router.get("/results/{result_id}/file")
+def open_my_result_file(result_id: str, patient: Me, db: DB):
+    r = _released(db, patient, result_id)
+    doc = db.get(PatientDocument, r.document_id) if r.document_id else None
+    if doc is None or doc.removed_at is not None:
+        raise HTTPException(404, "There is no report file for this result")
+    audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}", action="view",
+                 entity="result", entity_id=r.id)
+    db.commit()
+    return file_response(doc, db.get(Patient, r.patient_id))

@@ -196,6 +196,7 @@ def set_claim_status(invoice_id: str, body: ClaimStatusIn, user: BillingStaff, d
     if inv.status != InvoiceStatus.approved:
         raise HTTPException(409, "Only approved invoices can be claimed")
     inv.claim_status = body.claim_status
+    inv.claim_note = (body.note or "").strip()[:300] or None
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="claim_status",
                  entity="invoice", entity_id=inv.id, detail=body.model_dump())
     db.commit()

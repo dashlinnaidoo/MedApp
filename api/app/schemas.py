@@ -1,8 +1,9 @@
 from datetime import date, datetime, time
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from .models import AppointmentStatus, BookingSource, ContactChannel, DocumentKind, Role
+from .models import AppointmentStatus, BookingSource, ContactChannel, DocumentKind, ResultKind, Role
 
 
 class ORM(BaseModel):
@@ -34,6 +35,7 @@ class PatientIn(BaseModel):
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str = Field(min_length=1, max_length=100)
     date_of_birth: date
+    sex: Literal["female", "male", "other"] | None = None
     id_number: str | None = None
     mobile_number: str | None = None
     email: EmailStr | None = None
@@ -57,6 +59,7 @@ class PatientOut(ORM):
     first_name: str
     last_name: str
     date_of_birth: date
+    sex: str | None = None
     id_number: str | None
     mobile_number: str | None
     email: str | None
@@ -117,6 +120,8 @@ class QueueEntry(BaseModel):
 
 class StatusIn(BaseModel):
     status: AppointmentStatus
+    # e.g. why reception cancelled, kept in the audit trail.
+    reason: str | None = Field(default=None, max_length=200)
 
 
 # --- check-in (kiosk / front desk, no phone needed) --------------------
@@ -187,6 +192,7 @@ class PractitionerOut(BaseModel):
 
 # --- patients (update) --------------------------------------------------
 class PatientUpdate(BaseModel):
+    sex: Literal["female", "male", "other"] | None = None
     mobile_number: str | None = None
     email: EmailStr | None = None
     address: str | None = None
@@ -217,6 +223,12 @@ class Procedure(BaseModel):
 class Prescription(BaseModel):
     medicine: str
     dose: str = ""
+    # Picked from dropdowns in the apps; older prescriptions only have dose.
+    route: str = ""
+    frequency: str = ""
+    duration: str = ""
+    quantity: str = ""
+    repeats: int = Field(default=0, ge=0, le=11)
     instructions: str = ""
 
 
@@ -247,6 +259,7 @@ class ConsultationUpdate(BaseModel):
     prescriptions: list[Prescription] | None = None
     follow_up: str | None = None
     sick_note_days: int | None = Field(default=None, ge=0, le=60)
+    sick_note_from: date | None = None
     # Required when changing a signed consultation.
     amendment_reason: str | None = None
 
@@ -266,6 +279,7 @@ class ConsultationOut(ORM):
     prescriptions: list[dict]
     follow_up: str
     sick_note_days: int | None
+    sick_note_from: date | None = None
     practitioner_name: str = ""
     version: int
     signed_at: datetime | None
@@ -343,6 +357,7 @@ class InvoiceOut(BaseModel):
     medical_aid_estimate_cents: int
     patient_estimate_cents: int
     claim_status: str
+    claim_note: str | None = None
     created_at: datetime
 
 
@@ -419,3 +434,86 @@ class DocumentOut(ORM):
 
 class DocumentRemoveIn(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
+
+
+# --- blood and radiology results -------------------------------------------
+class LabValueIn(BaseModel):
+    # A code from the catalogue (e.g. "hb"), or empty for a test not listed.
+    code: str = ""
+    name: str = Field(default="", max_length=100)
+    value: float
+    unit: str = Field(default="", max_length=30)
+    # Leave out to use the catalogue's default range for the patient's sex.
+    low: float | None = None
+    high: float | None = None
+
+
+class ResultIn(BaseModel):
+    kind: ResultKind
+    taken_on: date
+    provider: str = Field(default="", max_length=100)
+    reference: str = Field(default="", max_length=50)
+    panel: str = Field(default="", max_length=100)
+    values: list[LabValueIn] = []
+    modality: str = Field(default="", max_length=50)
+    body_region: str = Field(default="", max_length=50)
+    laterality: str = Field(default="", max_length=20)
+    radiologist: str = Field(default="", max_length=200)
+    report: str = Field(default="", max_length=20000)
+    impression: str = Field(default="", max_length=4000)
+    finding: Literal["normal", "abnormal", "urgent"] | None = None
+    comment: str = Field(default="", max_length=4000)
+    # Optional scan or PDF of the lab or radiology report.
+    data_base64: str | None = None
+
+
+class ResultReleaseIn(BaseModel):
+    patient_flag: Literal["normal", "no_action", "see_doctor"]
+    patient_note: str = Field(default="", max_length=2000)
+
+
+class ResultOut(ORM):
+    id: str
+    patient_id: str
+    kind: ResultKind
+    title: str
+    taken_on: date
+    provider: str
+    reference: str
+    panel: str
+    values: list[dict]
+    modality: str
+    body_region: str
+    laterality: str
+    radiologist: str
+    report: str
+    impression: str
+    finding: str
+    comment: str
+    document_id: str | None
+    created_at: datetime
+    reviewed_at: datetime | None
+    reviewed_by_name: str = ""
+    released_at: datetime | None
+    patient_flag: str | None
+    patient_note: str
+
+
+class PortalResultOut(BaseModel):
+    """What a patient sees: no staff comment, only released results."""
+
+    id: str
+    patient_id: str
+    patient_name: str
+    kind: ResultKind
+    title: str
+    taken_on: date
+    provider: str
+    values: list[dict]
+    impression: str
+    report: str
+    has_file: bool
+    released_at: datetime
+    patient_flag: str
+    patient_flag_label: str
+    patient_note: str

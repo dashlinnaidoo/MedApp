@@ -28,13 +28,16 @@ Clinician = Annotated[StaffUser, Depends(require_roles(*CLINICAL))]
 Doctor = Annotated[StaffUser, Depends(require_roles(Role.doctor))]
 
 FIELDS = ("vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan",
-          "prescriptions", "follow_up", "sick_note_days")
+          "prescriptions", "follow_up", "sick_note_days", "sick_note_from")
 # Nurses prepare the patient; diagnosis, treatment and prescriptions are the doctor's.
 NURSE_FIELDS = {"vitals", "symptoms"}
 
 
 def _snapshot(c: Consultation) -> dict:
-    return {f: getattr(c, f) for f in FIELDS}
+    snap = {f: getattr(c, f) for f in FIELDS}
+    if snap["sick_note_from"] is not None:
+        snap["sick_note_from"] = snap["sick_note_from"].isoformat()
+    return snap
 
 
 def _get(db: Session, practice_id: str, cid: str) -> Consultation:
@@ -109,6 +112,8 @@ def update(cid: str, body: ConsultationUpdate, user: Clinician, db: DB):
             raise HTTPException(422, f"Unknown ICD-10 code {d['code']}")
         if not d.get("description"):
             d["description"] = icd10.search(d["code"], 1)[0]["description"]
+    if changes.get("sick_note_from"):
+        changes["sick_note_from"] = body.sick_note_from
     for k, v in changes.items():
         setattr(c, k, v)
     c.version += 1
