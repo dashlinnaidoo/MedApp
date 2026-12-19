@@ -7,7 +7,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import get_settings
 from .db import Base, engine
 from .realtime import hub
-from .routers import appointments, auth, billing, checkin, consultations, patients, portal, staff
+from .routers import (
+    appointments,
+    auth,
+    billing,
+    checkin,
+    consultations,
+    documents,
+    patients,
+    portal,
+    staff,
+)
 
 
 @asynccontextmanager
@@ -34,7 +44,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth, staff, patients, appointments, checkin, consultations, billing, portal):
+for r in (auth, staff, patients, appointments, checkin, consultations, billing, documents, portal):
     app.include_router(r.router)
 
 

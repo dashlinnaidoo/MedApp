@@ -18,12 +18,13 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     Time,
     UniqueConstraint,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, deferred, mapped_column, relationship
 
 from .db import Base
 
@@ -380,3 +381,55 @@ class PatientDevice(Base):
     push_token: Mapped[str] = mapped_column(String(200), unique=True)
     platform: Mapped[str] = mapped_column(String(20), default="unknown")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class DocumentKind(str, enum.Enum):
+    """Paper documents the practice scans into a patient's file."""
+
+    medical_aid_card = "medical_aid_card"
+    prescription = "prescription"
+    sick_note = "sick_note"
+
+
+class PatientDocument(Base):
+    """A scanned or photographed document: a medical aid card, a prescription
+    (e.g. from a specialist or another doctor) or a sick note, so a copy can be
+    given to the patient or their employer later.
+
+    Documents are never hard-deleted. Removing one hides it and records who
+    removed it and why, because it may form part of the medical record.
+    """
+
+    __tablename__ = "patient_documents"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    practice_id: Mapped[str] = mapped_column(ForeignKey("practices.id"), index=True)
+    patient_id: Mapped[str] = mapped_column(ForeignKey("patients.id"), index=True)
+    kind: Mapped[DocumentKind] = mapped_column(Enum(DocumentKind))
+    # e.g. "Front", "Back", "Dr Mokoena (cardiologist)".
+    title: Mapped[str] = mapped_column(String(200), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    # Date printed on the document, and for sick notes the days it covers.
+    issued_on: Mapped[date | None] = mapped_column(Date)
+    covers_from: Mapped[date | None] = mapped_column(Date)
+    covers_to: Mapped[date | None] = mapped_column(Date)
+
+    content_type: Mapped[str] = mapped_column(String(50))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    # Kept out of normal queries so listing documents doesn't load the files.
+    # In production with many scans, move these bytes to encrypted object
+    # storage in a South African region and keep only the key here.
+    content: Mapped[bytes] = deferred(mapped_column(LargeBinary, nullable=False))
+
+    # "staff:<id>" or "patient:<id>", plus a readable name for the list.
+    uploaded_by: Mapped[str] = mapped_column(String(100))
+    uploaded_by_name: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    removed_by: Mapped[str | None] = mapped_column(String(100))
+    removed_reason: Mapped[str | None] = mapped_column(Text)
+
+    @property
+    def added_by_patient(self) -> bool:
+        return self.uploaded_by.startswith("patient:")

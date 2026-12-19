@@ -31,6 +31,14 @@ Phase 2 adds.
 - Patient medical timeline with allergy alerts
 - Printable consultation summary, prescription and medical certificate
 
+**Scanned documents** (practice web app, phone app and patient portal)
+- Scan medical aid cards (front and back), prescriptions (e.g. from a specialist) and sick notes
+  with a tablet or phone camera, or upload a photo or PDF from a desktop scanner
+- Sick notes record the days off work, so reception can print or download a copy whenever the
+  patient or their employer asks, and patients can send it to their employer from the phone app
+- Reception can scan a prescription but only doctors and nurses open it; billing staff see only
+  medical aid cards. Every view is audited, and removing a scan needs a reason and keeps the file
+
 **Billing**
 - Signing a consultation creates a draft invoice from the practice price list
 - Approve, void, record payments (card, cash, EFT, medical aid), with protection against
@@ -52,6 +60,7 @@ Phase 2 adds.
   password to remember
 - Book from real open times, cancel, and book for children or elderly family
 - See their account balance
+- Scan their medical aid card, scripts and sick notes, and share a sick note with an employer
 - Messages go by app, SMS, WhatsApp, email, a caregiver's phone, or a printed card for
   patients with no phone
 
@@ -131,7 +140,7 @@ Schema changes are made with Alembic: change `app/models.py`, then
 
 ## Tests
 ```powershell
-cd api; pytest                  # 20 tests: roles, data separation, consultations, billing, booking, reminders
+cd api; pytest                  # 29 tests: roles, data separation, consultations, billing, booking, reminders, documents
 cd web; npm run build
 cd mobile; npm run typecheck
 ```

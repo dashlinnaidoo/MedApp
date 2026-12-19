@@ -2,7 +2,7 @@ from datetime import date, datetime, time
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from .models import AppointmentStatus, BookingSource, ContactChannel, Role
+from .models import AppointmentStatus, BookingSource, ContactChannel, DocumentKind, Role
 
 
 class ORM(BaseModel):
@@ -378,3 +378,44 @@ class CodeRequestOut(BaseModel):
     # Only filled in development (SMS_PROVIDER=console), so the app can show
     # the code as a notification without a real SMS. Never set in production.
     dev_code: str | None = None
+
+
+# --- scanned documents ---------------------------------------------------
+class DocumentIn(BaseModel):
+    kind: DocumentKind
+    # The photo or PDF, base64-encoded (a "data:...;base64," prefix is fine).
+    # JSON keeps uploads simple from the browser and the phone app alike.
+    data_base64: str = Field(min_length=8)
+    title: str = Field(default="", max_length=200)
+    note: str = Field(default="", max_length=2000)
+    issued_on: date | None = None
+    covers_from: date | None = None
+    covers_to: date | None = None
+
+
+class PortalDocumentIn(DocumentIn):
+    # A parent or caregiver can scan for a dependant.
+    for_patient_id: str | None = None
+
+
+class DocumentOut(ORM):
+    id: str
+    patient_id: str
+    kind: DocumentKind
+    title: str
+    note: str
+    issued_on: date | None
+    covers_from: date | None
+    covers_to: date | None
+    content_type: str
+    size_bytes: int
+    uploaded_by_name: str
+    added_by_patient: bool
+    created_at: datetime
+    # False when this staff member's role may see that the document exists
+    # but not open it (e.g. reception and scanned prescriptions).
+    can_open: bool = True
+
+
+class DocumentRemoveIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)

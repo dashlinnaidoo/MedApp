@@ -31,6 +31,15 @@
         {
           "color": "#5B3F99"
         }
+      ],
+      "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "MediFlow uses the camera to scan medical aid cards, prescriptions and sick notes.",
+          "photosPermission": "MediFlow lets you pick a photo of a medical aid card, prescription or sick note you already took.",
+          "microphonePermission": false
+        }
       ]
     ]
   }
