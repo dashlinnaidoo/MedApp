@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import StaffNav from "../StaffNav";
 import { api, formatDate, label, rands, type Invoice } from "@/lib/api";
+import { CLAIM_REJECTION_REASONS } from "@/lib/options";
 import { useStaff } from "@/lib/useStaff";
 
 type Tab = "drafts" | "outstanding" | "all" | "reports";
@@ -20,6 +21,7 @@ export default function Billing() {
   const [cash, setCash] = useState<CashUp | null>(null);
   const [aged, setAged] = useState<Aged | null>(null);
   const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
   const isBilling = me?.role === "billing_admin" || me?.role === "practice_manager";
 
   const load = useCallback(async () => {
@@ -78,9 +80,11 @@ export default function Billing() {
 
         {tab !== "reports" && (
           <section className="card">
+            <input type="search" aria-label="Find an invoice" placeholder="Find by patient name or invoice number"
+              value={search} onChange={(e) => setSearch(e.target.value)} style={{ marginBottom: "0.75rem" }} />
             {invoices.length === 0 && <p className="muted">Nothing here.</p>}
             <table><tbody>
-              {invoices.map((i) => (
+              {invoices.filter((i) => !search.trim() || `${i.patient_name} ${i.number}`.toLowerCase().includes(search.trim().toLowerCase())).map((i) => (
                 <InvoiceRow key={i.id} inv={i} expanded={open === i.id} isBilling={isBilling}
                   role={me?.role} onToggle={() => setOpen(open === i.id ? null : i.id)} act={act} />
               ))}
@@ -99,6 +103,9 @@ function InvoiceRow({ inv, expanded, isBilling, role, onToggle, act }: {
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("card");
   const [ref, setRef] = useState("");
+  const [rejecting, setRejecting] = useState(false);
+  const [rejectReason, setRejectReason] = useState(CLAIM_REJECTION_REASONS[0]);
+  const needsRef = ["card", "eft", "online"].includes(method);
   const canApprove = isBilling || role === "doctor";
 
   return (
@@ -138,18 +145,32 @@ function InvoiceRow({ inv, expanded, isBilling, role, onToggle, act }: {
               <select value={method} onChange={(e) => setMethod(e.target.value)}>
                 {["card", "cash", "eft", "online", "medical_aid", "credit_note"].map((m) => <option key={m} value={m}>{label(m)}</option>)}
               </select>
-              <input placeholder="Reference (optional)" value={ref} onChange={(e) => setRef(e.target.value)} />
+              <input placeholder={needsRef ? "Reference (card slip or EFT ref)" : "Reference (optional)"} value={ref}
+                required={needsRef} onChange={(e) => setRef(e.target.value)} />
               <button type="submit">Record payment</button>
             </form>
           )}
-          {inv.status === "approved" && isBilling && (
+          {inv.claim_note && <p className="muted">Claim note: {inv.claim_note}</p>}
+          {inv.status === "approved" && isBilling && !rejecting && (
             <p className="row">
               <span>Medical aid claim:</span>
-              {["submitted", "accepted", "rejected"].map((s) => (
+              {["submitted", "accepted"].map((s) => (
                 <button key={s} className="small secondary" onClick={() => act(`/invoices/${inv.id}/claim-status`, { claim_status: s })}>
                   Mark {s}</button>
               ))}
+              <button className="small secondary" onClick={() => setRejecting(true)}>Mark rejected</button>
             </p>
+          )}
+          {rejecting && (
+            <form className="row" onSubmit={(e) => { e.preventDefault(); setRejecting(false);
+              act(`/invoices/${inv.id}/claim-status`, { claim_status: "rejected", note: rejectReason }); }}>
+              <span>Why was it rejected?</span>
+              <select value={rejectReason} onChange={(e) => setRejectReason(e.target.value)}>
+                {CLAIM_REJECTION_REASONS.map((r) => <option key={r}>{r}</option>)}
+              </select>
+              <button type="submit" className="small danger">Mark rejected</button>
+              <button type="button" className="small secondary" onClick={() => setRejecting(false)}>Cancel</button>
+            </form>
           )}
         </td></tr>
       )}

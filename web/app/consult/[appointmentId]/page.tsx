@@ -5,7 +5,11 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import StaffNav from "../../StaffNav";
-import { api, formatDate, type Consultation, type Patient } from "@/lib/api";
+import Choice from "../../Choice";
+import { api, formatDate, type Consultation, type Patient, type Prescription, type Result } from "@/lib/api";
+import {
+  FOLLOW_UPS, RX_DOSES, RX_DURATIONS, RX_FREQUENCIES, RX_INSTRUCTIONS, RX_ROUTES, SICK_NOTE_DAYS,
+} from "@/lib/options";
 import { useStaff } from "@/lib/useStaff";
 
 type Code = { code: string; description: string };
@@ -17,6 +21,27 @@ const VITALS: [string, string][] = [
   ["weight_kg", "Weight kg"], ["height_cm", "Height cm"], ["glucose_mmol", "Glucose mmol/L"],
 ];
 
+// Medicines that belong to an allergy group, for a warning while prescribing.
+const ALLERGY_GROUPS: [RegExp, RegExp][] = [
+  [/penicillin/i, /penicillin|amoxicillin|ampicillin|augmentin|amoxiclav|cloxacillin|flucloxacillin/i],
+  [/sulpha|sulfa/i, /sulfa|sulpha|co-trimoxazole|bactrim|septran|cotrimoxazole/i],
+  [/nsaid|ibuprofen/i, /ibuprofen|diclofenac|naproxen|mefenamic|indomethacin|ketoprofen|celecoxib|meloxicam/i],
+  [/aspirin/i, /aspirin|disprin|ecotrin/i],
+  [/codeine/i, /codeine|myprodol|mybulen|betapyn|syndol/i],
+];
+
+function allergyClash(medicine: string, allergies: string[]): string | null {
+  if (!medicine.trim()) return null;
+  for (const a of allergies) {
+    const group = ALLERGY_GROUPS.find(([match]) => match.test(a));
+    if ((group && group[1].test(medicine)) || medicine.toLowerCase().includes(a.toLowerCase())) return a;
+  }
+  return null;
+}
+
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86400000));
+
 export default function ConsultationScreen() {
   const { appointmentId } = useParams<{ appointmentId: string }>();
   const me = useStaff();
@@ -27,6 +52,7 @@ export default function ConsultationScreen() {
   const [icdQ, setIcdQ] = useState("");
   const [icdHits, setIcdHits] = useState<Code[]>([]);
   const [reason, setReason] = useState("");
+  const [recent, setRecent] = useState<Result[]>([]);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
 
@@ -36,7 +62,10 @@ export default function ConsultationScreen() {
     if (!me) return;
     api<Consultation>("/consultations", { method: "POST", body: JSON.stringify({ appointment_id: appointmentId }) })
       .then((x) => { setC(x); setDraft(x); return api<Patient>(`/patients/${x.patient_id}`); })
-      .then(setPatient)
+      .then((pt) => {
+        setPatient(pt);
+        return api<Result[]>(`/patients/${pt.id}/results`).then(setRecent).catch(() => {});
+      })
       .catch((e) => setError(e.message));
     if (me.role === "doctor") api<Tariff[]>("/tariffs").then(setTariffs).catch(() => {});
   }, [appointmentId, me]);
@@ -56,7 +85,7 @@ export default function ConsultationScreen() {
     setError(""); setMsg("");
     const fields = isDoctor
       ? ["vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan", "prescriptions",
-         "follow_up", "sick_note_days"] as const
+         "follow_up", "sick_note_days", "sick_note_from"] as const
       : ["vitals", "symptoms"] as const;
     const body: Record<string, unknown> = {};
     for (const f of fields) {
@@ -100,6 +129,22 @@ export default function ConsultationScreen() {
         {patient && patient.allergies.length > 0 && (
           <p className="alert"><strong>Allergies:</strong> {patient.allergies.join(", ")}</p>
         )}
+        {recent.length > 0 && patient && (
+          <section className="card">
+            <h2>Recent results</h2>
+            {recent.slice(0, 4).map((r) => (
+              <p key={r.id} style={{ margin: "0.3rem 0" }}>
+                <span className={`pill s-${r.finding === "normal" ? "completed" : r.finding === "urgent" ? "rejected" : "pending"}`}>
+                  {r.finding === "normal" ? "Normal" : r.finding === "urgent" ? "Urgent" : "Abnormal"}</span>{" "}
+                <strong>{r.title}</strong> <span className="muted">{formatDate(r.taken_on)}</span>{" "}
+                {r.kind === "lab"
+                  ? r.values.filter((v) => v.flag).map((v) => `${v.name} ${v.value} ${v.unit} (${v.flag})`).join(", ")
+                  : r.impression}
+              </p>
+            ))}
+            <Link href={`/patients/${patient.id}#results`}>All results</Link>
+          </section>
+        )}
         {error && <p className="alert">{error}</p>}
         {msg && <p className="ok">{msg}</p>}
 
@@ -113,6 +158,7 @@ export default function ConsultationScreen() {
               </div>
             ))}
           </div>
+          <VitalsHints v={draft.vitals} />
           <label>Symptoms / reason for visit</label>
           <textarea value={draft.symptoms} onChange={(e) => set("symptoms", e.target.value)} />
         </section>
@@ -144,25 +190,40 @@ export default function ConsultationScreen() {
               <textarea value={draft.treatment_plan} onChange={(e) => set("treatment_plan", e.target.value)} />
               <label>Prescriptions</label>
               {draft.prescriptions.map((r, i) => (
-                <div className="row" key={i}>
-                  <input placeholder="Medicine and strength" value={r.medicine}
-                    onChange={(e) => set("prescriptions", draft.prescriptions.map((x, j) => j === i ? { ...x, medicine: e.target.value } : x))} />
-                  <input placeholder="Dose, e.g. 1 tablet twice a day" value={r.dose}
-                    onChange={(e) => set("prescriptions", draft.prescriptions.map((x, j) => j === i ? { ...x, dose: e.target.value } : x))} />
-                  <input placeholder="Duration / instructions" value={r.instructions}
-                    onChange={(e) => set("prescriptions", draft.prescriptions.map((x, j) => j === i ? { ...x, instructions: e.target.value } : x))} />
-                  <button className="small secondary" style={{ flex: "0 0 auto" }}
-                    onClick={() => set("prescriptions", draft.prescriptions.filter((_, j) => j !== i))}>Remove</button>
-                </div>
+                <RxRow key={i} rx={r} allergies={patient?.allergies ?? []}
+                  onChange={(x) => set("prescriptions", draft.prescriptions.map((y, j) => (j === i ? x : y)))}
+                  onRemove={() => set("prescriptions", draft.prescriptions.filter((_, j) => j !== i))} />
               ))}
               <p><button className="secondary" onClick={() => set("prescriptions",
-                [...draft.prescriptions, { medicine: "", dose: "", instructions: "" }])}>Add medicine</button></p>
-              <div className="row">
-                <div><label>Sick note (days off work)</label>
-                  <input type="number" min={0} max={60} value={draft.sick_note_days ?? ""}
-                    onChange={(e) => set("sick_note_days", e.target.value === "" ? null : Number(e.target.value))} /></div>
+                [...draft.prescriptions, { medicine: "", dose: "", route: "Oral", frequency: "", duration: "", quantity: "", repeats: 0, instructions: "" }])}>
+                Add medicine</button></p>
+              <div className="row" style={{ alignItems: "flex-start" }}>
+                <div><label>Sick note</label>
+                  <select value={draft.sick_note_days ?? ""}
+                    onChange={(e) => set("sick_note_days", e.target.value === "" ? null : Number(e.target.value))}>
+                    <option value="">No sick note</option>
+                    {[...new Set([...SICK_NOTE_DAYS, ...(draft.sick_note_days ? [draft.sick_note_days] : [])])].sort((a, b) => a - b)
+                      .map((d) => <option key={d} value={d}>{d} day{d > 1 ? "s" : ""} off work</option>)}
+                  </select></div>
+                {!!draft.sick_note_days && (
+                  <div><label>Off work from</label>
+                    <select value={draft.sick_note_from === daysAgo(1) ? "yesterday" : draft.sick_note_from ? "pick" : "today"}
+                      onChange={(e) => set("sick_note_from", e.target.value === "today" ? null
+                        : e.target.value === "yesterday" ? daysAgo(1) : (draft.sick_note_from ?? daysAgo(2)))}>
+                      <option value="today">Today</option>
+                      <option value="yesterday">Yesterday</option>
+                      <option value="pick">Another date…</option>
+                    </select>
+                    {draft.sick_note_from && draft.sick_note_from !== daysAgo(1) && (
+                      <input type="date" style={{ marginTop: "0.4rem" }} max={iso(new Date())} value={draft.sick_note_from}
+                        onChange={(e) => set("sick_note_from", e.target.value || null)} />
+                    )}</div>
+                )}
                 <div><label>Follow-up</label>
-                  <input value={draft.follow_up} onChange={(e) => set("follow_up", e.target.value)} /></div>
+                  <Choice ariaLabel="Follow-up" value={draft.follow_up} onChange={(v) => set("follow_up", v)} options={FOLLOW_UPS} />
+                  {patient && /^In \d/.test(draft.follow_up) && (
+                    <p style={{ margin: "0.4rem 0 0" }}><Link href={`/book?patient=${patient.id}&type=Follow-up`}>Book the follow-up now</Link></p>
+                  )}</div>
               </div>
             </section>
 
@@ -198,5 +259,61 @@ export default function ConsultationScreen() {
         </section>
       </main>
     </>
+  );
+}
+
+
+function RxRow({ rx, allergies, onChange, onRemove }: {
+  rx: Prescription; allergies: string[]; onChange: (r: Prescription) => void; onRemove: () => void;
+}) {
+  const put = <K extends keyof Prescription>(k: K, v: Prescription[K]) => onChange({ ...rx, [k]: v });
+  const clash = allergyClash(rx.medicine, allergies);
+  return (
+    <div className="rx">
+      <div className="row">
+        <div style={{ flex: "2 1 240px" }}><input aria-label="Medicine and strength" placeholder="Medicine and strength, e.g. Amoxicillin 500mg"
+          value={rx.medicine} onChange={(e) => put("medicine", e.target.value)} /></div>
+        <button className="small secondary" style={{ flex: "0 0 auto" }} onClick={onRemove}>Remove</button>
+      </div>
+      {clash && <p className="error" style={{ margin: "0.3rem 0" }}>Warning: the patient is allergic to {clash}.</p>}
+      <div className="row" style={{ marginTop: "0.4rem", alignItems: "flex-start" }}>
+        <div><Choice ariaLabel="Dose" placeholder="Dose…" value={rx.dose} onChange={(v) => put("dose", v)} options={RX_DOSES} /></div>
+        <div><select aria-label="Route" value={rx.route ?? ""} onChange={(e) => put("route", e.target.value)}>
+          <option value="">Route…</option>{RX_ROUTES.map((x) => <option key={x}>{x}</option>)}</select></div>
+        <div><Choice ariaLabel="How often" placeholder="How often…" value={rx.frequency ?? ""} onChange={(v) => put("frequency", v)} options={RX_FREQUENCIES} /></div>
+        <div><Choice ariaLabel="For how long" placeholder="For how long…" value={rx.duration ?? ""} onChange={(v) => put("duration", v)} options={RX_DURATIONS} /></div>
+        <div style={{ flex: "0 1 110px" }}><input aria-label="Quantity" placeholder="Qty" value={rx.quantity ?? ""} onChange={(e) => put("quantity", e.target.value)} /></div>
+        <div style={{ flex: "0 1 130px" }}><select aria-label="Repeats" value={rx.repeats ?? 0} onChange={(e) => put("repeats", Number(e.target.value))}>
+          {[0, 1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n === 0 ? "No repeats" : `${n} repeat${n > 1 ? "s" : ""}`}</option>)}</select></div>
+      </div>
+      <div style={{ marginTop: "0.4rem" }}>
+        <Choice ariaLabel="Instructions" placeholder="Extra instructions (optional)…" value={rx.instructions}
+          onChange={(v) => put("instructions", v)} options={RX_INSTRUCTIONS} />
+      </div>
+    </div>
+  );
+}
+
+/** BMI from weight and height, and a nudge when a vital sign is outside the usual range. */
+function VitalsHints({ v }: { v: Record<string, number | null> }) {
+  const notes: string[] = [];
+  const w = v.weight_kg, h = v.height_cm;
+  let bmi = "";
+  if (w && h) {
+    const b = w / (h / 100) ** 2;
+    bmi = `BMI ${b.toFixed(1)} (${b < 18.5 ? "underweight" : b < 25 ? "healthy" : b < 30 ? "overweight" : "obese"})`;
+  }
+  if ((v.bp_systolic ?? 0) >= 180 || (v.bp_diastolic ?? 0) >= 110) notes.push("Blood pressure very high");
+  else if ((v.bp_systolic ?? 0) >= 140 || (v.bp_diastolic ?? 0) >= 90) notes.push("Blood pressure raised (140/90 or more)");
+  if (v.spo2 != null && v.spo2 < 92) notes.push("Low oxygen saturation");
+  if (v.temperature_c != null && v.temperature_c >= 38) notes.push("Fever");
+  if (v.pulse != null && (v.pulse > 100 || v.pulse < 50)) notes.push(v.pulse > 100 ? "Fast pulse" : "Slow pulse");
+  if (v.glucose_mmol != null && (v.glucose_mmol >= 11.1 || v.glucose_mmol < 4)) notes.push(v.glucose_mmol < 4 ? "Low glucose" : "High glucose");
+  if (!bmi && !notes.length) return null;
+  return (
+    <p style={{ marginBottom: 0 }}>
+      {bmi && <span className="pill" style={{ marginRight: 6 }}>{bmi}</span>}
+      {notes.map((n) => <span key={n} className="pill s-rejected" style={{ marginRight: 6 }}>{n}</span>)}
+    </p>
   );
 }

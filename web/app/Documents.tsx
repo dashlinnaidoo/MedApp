@@ -12,7 +12,7 @@ import { api, apiBlob, formatDate, type DocKind, type PatientDocument } from "@/
  * browser before upload so they stay quick to send and to open.
  */
 
-export const KIND: Record<DocKind, { label: string; plural: string; hint: string }> = {
+export const KIND: Record<ScanKind, { label: string; plural: string; hint: string }> = {
   medical_aid_card: { label: "Medical aid card", plural: "Medical aid cards",
     hint: "Scan the front and the back. Lay the card flat on a dark surface." },
   prescription: { label: "Prescription", plural: "Prescriptions",
@@ -20,7 +20,9 @@ export const KIND: Record<DocKind, { label: string; plural: string; hint: string
   sick_note: { label: "Sick note", plural: "Sick notes",
     hint: "Keep a copy so the patient or their employer can have one at any time." },
 };
-const KINDS = Object.keys(KIND) as DocKind[];
+// Lab and radiology reports live with their results, not in this list.
+type ScanKind = Exclude<DocKind, "lab_report" | "radiology_report">;
+const KINDS = Object.keys(KIND) as ScanKind[];
 const MAX_SIDE = 2000;
 
 function readAsDataUrl(blob: Blob): Promise<string> {
@@ -33,7 +35,7 @@ function readAsDataUrl(blob: Blob): Promise<string> {
 }
 
 /** Shrinks big photos to at most 2000px on the long side, as JPEG. PDFs pass through. */
-async function prepare(file: File): Promise<string> {
+export async function prepare(file: File): Promise<string> {
   if (!file.type.startsWith("image/") || file.type === "image/png" && file.size < 1_500_000) return readAsDataUrl(file);
   const bitmap = await createImageBitmap(file).catch(() => null);
   if (!bitmap) return readAsDataUrl(file);
@@ -72,11 +74,12 @@ export default function Documents({ paths, token, people, canScan = true, staff 
   title?: string;
 }) {
   const [docs, setDocs] = useState<PatientDocument[] | null>(null);
-  const [scanKind, setScanKind] = useState<DocKind | null>(null);
+  const [scanKind, setScanKind] = useState<ScanKind | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(() => {
-    api<PatientDocument[]>(paths.list, {}, token ?? undefined).then(setDocs).catch((e) => setError(e.message));
+    api<PatientDocument[]>(paths.list, {}, token ?? undefined)
+      .then((all) => setDocs(all.filter((d) => (KINDS as DocKind[]).includes(d.kind)))).catch((e) => setError(e.message));
   }, [paths.list, token]);
   useEffect(() => { load(); }, [load]);
 
@@ -127,10 +130,10 @@ export default function Documents({ paths, token, people, canScan = true, staff 
 }
 
 function ScanBox({ kind: initialKind, people, token, uploadPath, onDone }: {
-  kind: DocKind; people?: { id: string; first_name: string }[]; token?: string | null; uploadPath: string;
+  kind: ScanKind; people?: { id: string; first_name: string }[]; token?: string | null; uploadPath: string;
   onDone: (saved: boolean) => void;
 }) {
-  const [kind, setKind] = useState<DocKind>(initialKind);
+  const [kind, setKind] = useState<ScanKind>(initialKind);
   const [forId, setForId] = useState(people?.[0]?.id);
   const [data, setData] = useState<string | null>(null);
   const [side, setSide] = useState("Front");
@@ -278,10 +281,10 @@ function DocTile({ doc, token, filePath, owner, removable, needsReason, onRemove
       ) : (
         <button type="button" className="thumb" title="Open full size" disabled={!url}
           onClick={() => url && window.open(url, "_blank", "noopener")}>
-          {url && isImage ? <img src={url} alt={`${KIND[doc.kind].label} ${doc.title}`} /> : isImage ? "Loading…" : "PDF"}
+          {url && isImage ? <img src={url} alt={`${KIND[doc.kind as ScanKind].label} ${doc.title}`} /> : isImage ? "Loading…" : "PDF"}
         </button>
       )}
-      <strong>{KIND[doc.kind].label}{owner ? `, ${owner}` : ""}</strong>
+      <strong>{KIND[doc.kind as ScanKind].label}{owner ? `, ${owner}` : ""}</strong>
       {describe(doc) && <span>{describe(doc)}</span>}
       <small>Added {formatDate(doc.created_at)} by {doc.uploaded_by_name || "the practice"}</small>
       {error && <small className="error">{error}</small>}

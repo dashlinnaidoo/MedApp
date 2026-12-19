@@ -5,18 +5,43 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import Documents from "../../Documents";
+import Choice from "../../Choice";
+import Results from "../../Results";
 import StaffNav from "../../StaffNav";
 import {
-  CASHIER, CLINICAL, api, formatDate, formatTime, label, rands,
+  CASHIER, CLINICAL, api, formatDate, formatTime, nice, rands, rxLine,
   type Appointment, type Consultation, type Invoice, type Patient,
 } from "@/lib/api";
+import {
+  CHRONIC_CONDITIONS, COMMON_ALLERGIES, DEPENDANT_CODES, MEDICAL_AID_PLANS, MEDICAL_AID_SCHEMES, RELATIONSHIPS, SEXES,
+} from "@/lib/options";
 import { useStaff } from "@/lib/useStaff";
 
-const EDITABLE: [keyof Patient, string][] = [
-  ["mobile_number", "Mobile"], ["email", "Email"], ["medical_aid_scheme", "Medical aid scheme"],
+const EDITABLE: [keyof Patient | "proxy_relationship", string][] = [
+  ["sex", "Sex"], ["mobile_number", "Mobile"], ["email", "Email"], ["medical_aid_scheme", "Medical aid scheme"],
   ["medical_aid_plan", "Plan"], ["medical_aid_number", "Medical aid number"], ["dependant_code", "Dependant code"],
-  ["proxy_name", "Next of kin / caregiver"], ["proxy_mobile", "Their mobile"],
+  ["proxy_name", "Next of kin / caregiver"], ["proxy_mobile", "Their mobile"], ["proxy_relationship", "Relationship"],
 ];
+
+/** The right control for each editable field: dropdowns where the answers are known. */
+function EditField({ k, value, onChange, scheme }: { k: string; value: string; onChange: (v: string) => void; scheme: string }) {
+  if (k === "sex") return (
+    <select value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Not recorded</option>{SEXES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+    </select>);
+  if (k === "medical_aid_scheme")
+    return <Choice ariaLabel="Medical aid scheme" value={value} onChange={onChange} options={MEDICAL_AID_SCHEMES} placeholder="None (private / cash)" />;
+  if (k === "medical_aid_plan") return (<>
+    <input list="plan-options" value={value} onChange={(e) => onChange(e.target.value)} />
+    <datalist id="plan-options">{(MEDICAL_AID_PLANS[scheme] ?? []).map((p) => <option key={p} value={p} />)}</datalist></>);
+  if (k === "dependant_code") return (
+    <select value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Choose…</option>{DEPENDANT_CODES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+    </select>);
+  if (k === "proxy_relationship")
+    return <Choice ariaLabel="Relationship" value={value} onChange={onChange} options={RELATIONSHIPS} other={false} />;
+  return <input value={value} onChange={(e) => onChange(e.target.value)} />;
+}
 
 export default function PatientProfile() {
   const { id } = useParams<{ id: string }>();
@@ -28,6 +53,7 @@ export default function PatientProfile() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [edit, setEdit] = useState<Record<string, string> | null>(null);
   const [allergy, setAllergy] = useState("");
+  const [condition, setCondition] = useState("");
   const [error, setError] = useState("");
 
   const isClinician = !!me && CLINICAL.includes(me.role);
@@ -73,11 +99,14 @@ export default function PatientProfile() {
           {!edit ? (
             <>
               <table><tbody>
-                {EDITABLE.map(([k, l]) => <tr key={k}><th>{l}</th><td>{(p[k] as string) || "—"}</td></tr>)}
+                {EDITABLE.map(([k, l]) => {
+                  const v = (p as Record<string, unknown>)[k] as string | null;
+                  return <tr key={k}><th>{l}</th><td>{(k === "sex" && v ? nice(v) : v) || "—"}</td></tr>;
+                })}
                 <tr><th>Chronic conditions</th><td>{p.chronic_conditions.join(", ") || "—"}</td></tr>
               </tbody></table>
               <p><button className="secondary" onClick={() =>
-                setEdit(Object.fromEntries(EDITABLE.map(([k]) => [k, (p[k] as string) ?? ""])))}>Edit details</button></p>
+                setEdit(Object.fromEntries(EDITABLE.map(([k]) => [k, ((p as Record<string, unknown>)[k] as string) ?? ""])))}>Edit details</button></p>
             </>
           ) : (
             <form onSubmit={(e) => { e.preventDefault();
@@ -85,19 +114,27 @@ export default function PatientProfile() {
               <div className="row">
                 {EDITABLE.map(([k, l]) => (
                   <div key={k}><label>{l}</label>
-                    <input value={edit[k]} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} /></div>
+                    <EditField k={k} value={edit[k]} scheme={edit.medical_aid_scheme}
+                      onChange={(v) => setEdit({ ...edit, [k]: v })} /></div>
                 ))}
               </div>
               <p className="row"><button type="submit">Save</button>
                 <button type="button" className="secondary" onClick={() => setEdit(null)}>Cancel</button></p>
             </form>
           )}
-          <div className="row">
-            <input placeholder="Add an allergy" value={allergy} onChange={(e) => setAllergy(e.target.value)} />
+          <div className="row" style={{ alignItems: "flex-start" }}>
+            <div><Choice ariaLabel="Add an allergy" placeholder="Add an allergy…" value={allergy} onChange={setAllergy}
+              options={COMMON_ALLERGIES.filter((a) => !p.allergies.includes(a))} /></div>
             <button style={{ flex: "0 0 auto" }} disabled={!allergy}
               onClick={() => { save({ allergies: [...p.allergies, allergy] }); setAllergy(""); }}>Add allergy</button>
+            <div><Choice ariaLabel="Add a chronic condition" placeholder="Add a chronic condition…" value={condition}
+              onChange={setCondition} options={CHRONIC_CONDITIONS.filter((c) => !p.chronic_conditions.includes(c))} /></div>
+            <button style={{ flex: "0 0 auto" }} disabled={!condition}
+              onClick={() => { save({ chronic_conditions: [...p.chronic_conditions, condition] }); setCondition(""); }}>Add condition</button>
           </div>
         </section>
+
+        {isClinician && me && <Results patient={p} role={me.role} />}
 
         <Documents staff paths={{
           list: `/patients/${p.id}/documents`, upload: `/patients/${p.id}/documents`,
@@ -130,7 +167,7 @@ export default function PatientProfile() {
                 <strong>{formatDate(c.created_at)}</strong> <Pill s={c.status} />{" "}
                 {c.diagnoses.map((d) => `${d.code} ${d.description}`).join("; ")}
                 {c.symptoms && <p className="muted">{c.symptoms}</p>}
-                {c.prescriptions.length > 0 && <p>Rx: {c.prescriptions.map((r) => `${r.medicine} ${r.dose}`).join("; ")}</p>}
+                {c.prescriptions.length > 0 && <p>Rx: {c.prescriptions.map(rxLine).join("; ")}</p>}
                 <p className="row">
                   {c.appointment_id && <Link href={`/consult/${c.appointment_id}`}>Open</Link>}
                   <Link href={`/print/${c.id}`}>Print documents</Link>

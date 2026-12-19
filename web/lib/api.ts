@@ -34,6 +34,11 @@ export function setToken(token: string | null) {
   else sessionStorage.removeItem(TOKEN_KEY);
 }
 
+/** An API error that remembers the HTTP status, so callers can tell "signed out" (401) from a network blip. */
+export class ApiError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}
+
 export async function api<T>(path: string, init: RequestInit = {}, token = getToken()): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
@@ -48,7 +53,7 @@ export async function api<T>(path: string, init: RequestInit = {}, token = getTo
   }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(typeof body.detail === "string" ? body.detail : `Request failed (${res.status})`);
+    throw new ApiError(typeof body.detail === "string" ? body.detail : `Request failed (${res.status})`, res.status);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
@@ -66,7 +71,7 @@ export async function apiBlob(path: string, token = getToken()): Promise<Blob> {
   return res.blob();
 }
 
-export type DocKind = "medical_aid_card" | "prescription" | "sick_note";
+export type DocKind = "medical_aid_card" | "prescription" | "sick_note" | "lab_report" | "radiology_report";
 
 export type PatientDocument = {
   id: string; patient_id: string; kind: DocKind; title: string; note: string;
@@ -88,9 +93,9 @@ export type Role =
 export type Me = { id: string; practice_id: string; email: string; full_name: string; role: Role };
 
 export type Patient = {
-  id: string; first_name: string; last_name: string; date_of_birth: string;
+  id: string; first_name: string; last_name: string; date_of_birth: string; sex: string | null;
   id_number: string | null; mobile_number: string | null; email: string | null;
-  contact_channel: string; proxy_name: string | null; proxy_mobile: string | null;
+  contact_channel: string; proxy_name: string | null; proxy_mobile: string | null; proxy_relationship?: string | null;
   guardian_patient_id: string | null; medical_aid_scheme: string | null; medical_aid_plan: string | null;
   medical_aid_number: string | null; dependant_code: string | null;
   allergies: string[]; chronic_conditions: string[]; registered_by_staff: boolean;
@@ -103,7 +108,7 @@ export type Invoice = {
   icd10_codes: string[]; lines: { code: string; description: string; quantity: number; unit_cents: number }[];
   payments: { id: string; amount_cents: number; method: string; reference: string | null; received_at: string }[];
   total_cents: number; paid_cents: number; balance_cents: number;
-  medical_aid_estimate_cents: number; patient_estimate_cents: number; claim_status: string; created_at: string;
+  medical_aid_estimate_cents: number; patient_estimate_cents: number; claim_status: string; claim_note: string | null; created_at: string;
 };
 
 export type Consultation = {
@@ -111,9 +116,63 @@ export type Consultation = {
   vitals: Record<string, number | null>; symptoms: string; examination: string;
   diagnoses: { code: string; description: string }[];
   procedures: { code: string; description: string; quantity: number }[];
-  treatment_plan: string; prescriptions: { medicine: string; dose: string; instructions: string }[];
-  follow_up: string; sick_note_days: number | null; practitioner_name: string; version: number; signed_at: string | null; created_at: string;
+  treatment_plan: string; prescriptions: Prescription[];
+  follow_up: string; sick_note_days: number | null; sick_note_from: string | null; practitioner_name: string; version: number; signed_at: string | null; created_at: string;
 };
+
+export type Prescription = {
+  medicine: string; dose: string; route?: string; frequency?: string; duration?: string;
+  quantity?: string; repeats?: number; instructions: string;
+};
+
+/** One line of a prescription, e.g. "Amoxicillin 500mg, 1 capsule oral three times a day for 7 days". */
+export function rxLine(r: Prescription) {
+  const how = [r.dose, r.route?.toLowerCase(), r.frequency?.toLowerCase()].filter(Boolean).join(" ");
+  const parts = [r.medicine, how, r.duration ? `for ${r.duration}` : ""].filter(Boolean);
+  return parts.join(", ").replace(", for", " for");
+}
+
+// --- blood and radiology results -------------------------------------------
+export type LabValue = {
+  code: string; name: string; value: number; unit: string;
+  low: number | null; high: number | null; flag: "" | "L" | "H" | "LL" | "HH";
+};
+
+export type Result = {
+  id: string; patient_id: string; kind: "lab" | "radiology"; title: string; taken_on: string;
+  provider: string; reference: string; panel: string; values: LabValue[];
+  modality: string; body_region: string; laterality: string; radiologist: string;
+  report: string; impression: string; finding: "normal" | "abnormal" | "urgent"; comment: string;
+  document_id: string | null; created_at: string; reviewed_at: string | null; reviewed_by_name: string;
+  released_at: string | null; patient_flag: string | null; patient_note: string;
+};
+
+export type PortalResult = {
+  id: string; patient_id: string; patient_name: string; kind: "lab" | "radiology"; title: string;
+  taken_on: string; provider: string; values: Omit<LabValue, "code">[]; impression: string; report: string;
+  has_file: boolean; released_at: string; patient_flag: string; patient_flag_label: string; patient_note: string;
+};
+
+export type Analyte = {
+  code: string; name: string; unit: string; low: number | null; high: number | null;
+  low_f: number | null; high_f: number | null; low_m: number | null; high_m: number | null; note: string;
+};
+
+export type ResultsCatalogue = {
+  lab_panels: { name: string; analytes: Analyte[] }[];
+  labs: string[]; modalities: string[]; body_regions: string[]; laterality: string[];
+  findings: { value: string; label: string }[]; patient_flags: { value: string; label: string }[];
+};
+
+/** "3.5–5.1", "< 40", "> 60" */
+export function rangeText(low: number | null, high: number | null) {
+  if (low != null && high != null) return `${low}–${high}`;
+  if (high != null) return `< ${high}`;
+  if (low != null) return `> ${low}`;
+  return "";
+}
+
+export const FLAG_TEXT: Record<string, string> = { L: "Low", H: "High", LL: "Critically low", HH: "Critically high" };
 
 export const CLINICAL: Role[] = ["doctor", "nurse"];
 export const FRONT_DESK: Role[] = ["receptionist", "nurse", "doctor", "practice_manager", "system_admin"];

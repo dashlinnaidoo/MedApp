@@ -160,3 +160,15 @@ tr.stripe.s-completed, tr.stripe.s-cancelled, tr.stripe.s-no_show { color: var(-
 .doc small { color: var(--muted); }
 .scan-box { background: var(--paper); border-radius: 8px; padding: 1rem; margin-top: 0.75rem; }
 .scan-box img.preview { max-width: 100%; max-height: 280px; border-radius: 6px; display: block; margin-top: 0.75rem; }
+
+/* Blood and radiology results. */
+.result { border: 1px solid var(--line); border-left: 4px solid var(--done); border-radius: 8px; padding: 0.75rem 1rem; margin-top: 0.75rem; }
+.result.f-abnormal { border-left-color: var(--waiting); }
+.result.f-urgent { border-left-color: var(--alert); }
+.result p { margin: 0.4rem 0; }
+table.lab td, table.lab th { padding: 0.35rem 0.5rem; }
+td.flag-bad { color: var(--alert); }
+.flag { display: inline-block; margin-left: 0.4rem; padding: 0 0.35rem; border-radius: 4px; font-size: 0.78rem; font-weight: 700;
+  background: var(--alert-tint); color: var(--alert); }
+.flag.f-LL, .flag.f-HH { background: var(--alert); color: #fff; }
+.rx { border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.75rem; margin-bottom: 0.6rem; }
