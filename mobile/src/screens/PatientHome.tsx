@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
-import { TIME_ZONE, api, type Appointment, type Patient } from "../api";
+import { FLAG_TEXT, TIME_ZONE, api, rangeText, type Appointment, type Patient, type PatientResult } from "../api";
 import { DocCard, KIND, KINDS, ScanForm, uploadDoc, type Doc, type DocKind } from "../documents";
-import { Button, Field, Header, Section, StatusPill, c, s } from "../ui";
+import { DEPENDANT_CODES, MEDICAL_AID_SCHEMES, PATIENT_VISIT_TYPES } from "../options";
+import { Button, Field, Header, Pick, Section, StatusPill, c, s } from "../ui";
 
 type Me = Patient & { mobile_number: string | null; email: string | null; contact_channel: string;
   medical_aid_plan: string | null; dependant_code: string | null };
 type Practitioner = { id: string; full_name: string };
-type View_ = "home" | "book" | "details" | "documents";
+type View_ = "home" | "book" | "details" | "documents" | "results";
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-ZA", {
   weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: TIME_ZONE });
@@ -19,6 +20,8 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
   const [balance, setBalance] = useState(0);
   const [view, setView] = useState<View_>("home");
   const [refreshing, setRefreshing] = useState(false);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [error, setError] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -43,6 +46,7 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
 
   if (view === "book") return <Book token={token} people={people} onDone={() => { setView("home"); load(); }} />;
+  if (view === "results") return <Results token={token} onDone={() => setView("home")} />;
   if (view === "documents" && me) return <Documents token={token} people={people} onDone={() => setView("home")} />;
   if (view === "details" && me) return <Details token={token} me={me} onDone={() => { setView("home"); load(); }} />;
   if (!me) return <ActivityIndicator style={{ flex: 1 }} size="large" color={c.jacaranda} />;
@@ -78,17 +82,32 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
           <Text style={s.muted}>{a.consultation_type}{family.length ? `, for ${nameOf(a.patient_id)}` : ""}</Text>
           <View style={[s.row, { justifyContent: "space-between", marginTop: 6 }]}>
             <StatusPill status={a.status} />
-            {a.status !== "checked_in" && (
-              <Pressable accessibilityRole="button" onPress={async () => {
-                await api(`/portal/appointments/${a.id}/cancel`, { method: "POST" }, token);
-                load();
-              }}>
+            {a.status !== "checked_in" && confirming !== a.id && (
+              <Pressable accessibilityRole="button" onPress={() => { setError(""); setConfirming(a.id); }}>
                 <Text style={[s.bold, { color: c.alert }]}>Cancel</Text>
               </Pressable>
             )}
           </View>
+          {confirming === a.id && (
+            <View style={{ gap: 8, marginTop: 8 }}>
+              <Text style={s.bold}>Cancel this appointment?</Text>
+              <Button title="Yes, cancel it" variant="danger" onPress={async () => {
+                try { await api(`/portal/appointments/${a.id}/cancel`, { method: "POST" }, token); setConfirming(null); load(); }
+                catch (e) { setError((e as Error).message); }
+              }} />
+              <Button title="No, keep it" variant="quiet" onPress={() => setConfirming(null)} />
+            </View>
+          )}
         </View>
       ))}
+
+      {!!error && <Text style={s.error}>{error}</Text>}
+
+      <Text style={s.h2}>Results</Text>
+      <Section>
+        <Text style={s.body}>Blood test and X-ray results, once your doctor has looked at them.</Text>
+        <Button title="My results" variant="secondary" onPress={() => setView("results")} />
+      </Section>
 
       <Text style={s.h2}>Account</Text>
       <Section>
@@ -167,10 +186,15 @@ function Details({ token, me, onDone }: { token: string; me: Me; onDone: () => v
         </Pressable>
       ))}
       <Text style={s.h2}>Medical aid</Text>
-      <Field label="Scheme" value={form.medical_aid_scheme} onChangeText={set("medical_aid_scheme")} placeholder="Leave empty if private" />
-      <Field label="Plan" value={form.medical_aid_plan} onChangeText={set("medical_aid_plan")} />
-      <Field label="Membership number" value={form.medical_aid_number} onChangeText={set("medical_aid_number")} />
-      <Field label="Dependant code" keyboardType="number-pad" value={form.dependant_code} onChangeText={set("dependant_code")} />
+      <Pick label="Scheme" options={[{ value: "", label: "None, I pay cash" }, ...MEDICAL_AID_SCHEMES]}
+        value={form.medical_aid_scheme} onChange={set("medical_aid_scheme")} other />
+      {!!form.medical_aid_scheme && (
+        <>
+          <Field label="Plan" value={form.medical_aid_plan} onChangeText={set("medical_aid_plan")} placeholder="As printed on your card" />
+          <Field label="Membership number" value={form.medical_aid_number} onChangeText={set("medical_aid_number")} />
+          <Pick label="Dependant code (on your card)" options={DEPENDANT_CODES} value={form.dependant_code} onChange={set("dependant_code")} />
+        </>
+      )}
       {!!error && <Text style={s.error}>{error}</Text>}
       <Button title="Save details" onPress={save} />
       <Button title="Back" variant="quiet" onPress={onDone} />
@@ -192,6 +216,9 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
   const [doctorId, setDoctorId] = useState<string>();
   const [day, setDay] = useState(nextDays(2)[1]);
   const [slots, setSlots] = useState<string[] | null>(null);
+  const [visitType, setVisitType] = useState(PATIENT_VISIT_TYPES[0]);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [booked, setBooked] = useState<Appointment | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -211,15 +238,36 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
   async function book(slot: string) {
     setError("");
     try {
-      await api("/portal/appointments?source=patient_app", {
+      setBooked(await api<Appointment>("/portal/appointments?source=patient_app", {
         method: "POST",
-        body: JSON.stringify({ starts_at: slot, practitioner_id: doctorId, for_patient_id: forId }),
-      }, token);
-      onDone();
+        body: JSON.stringify({ starts_at: slot, practitioner_id: doctorId, for_patient_id: forId,
+          consultation_type: visitType || PATIENT_VISIT_TYPES[0] }),
+      }, token));
+      setPicked(null);
     } catch (e) {
       setError((e as Error).message);
+      setPicked(null);
     }
   }
+
+  const who = people.find((p) => p.id === forId);
+  const doctor = doctors.find((d) => d.id === doctorId);
+  const hhmm = (iso: string) => new Date(iso).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit", timeZone: TIME_ZONE });
+
+  if (booked) return (
+    <ScrollView contentContainerStyle={s.pad}>
+      <Header title="You're booked" />
+      <View style={s.ticket}>
+        <Text style={s.ticketText}>{booked.patient_name ?? who?.first_name}{doctor ? ` with ${doctor.full_name}` : ""}</Text>
+        <Text style={s.ticketBig}>{when(booked.starts_at)}</Text>
+        <Text style={s.ticketText}>{booked.consultation_type}</Text>
+        <View style={{ height: 1, backgroundColor: "#7E66B5", marginVertical: 8 }} />
+        <Text style={s.ticketText}>Check-in code. Type it at the waiting-room tablet or show reception.</Text>
+        <Text style={s.ticketCode}>{booked.reference}</Text>
+      </View>
+      <Button title="Done" onPress={onDone} />
+    </ScrollView>
+  );
 
   const Chips = <T extends { id: string }>({ items, value, onPick, text }: {
     items: T[]; value?: string; onPick: (id: string) => void; text: (t: T) => string }) => (
@@ -242,6 +290,7 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
           <Chips items={people} value={forId} onPick={setForId} text={(p) => p.first_name} />
         </>
       )}
+      <Pick label="What is the visit for?" options={PATIENT_VISIT_TYPES} value={visitType} onChange={setVisitType} />
       <Text style={s.label}>Doctor</Text>
       <Chips items={doctors} value={doctorId} onPick={setDoctorId} text={(d) => d.full_name} />
       <Text style={s.label}>Day</Text>
@@ -263,11 +312,20 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
       {slots?.length === 0 && <Text style={s.muted}>No open times on this day. Try another day or doctor.</Text>}
       <View style={[s.row, { flexWrap: "wrap" }]}>
         {slots?.map((slot) => (
-          <Pressable key={slot} accessibilityRole="button" onPress={() => book(slot)} style={[s.chip, { minWidth: 96 }]}>
-            <Text style={s.bold}>{new Date(slot).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit", timeZone: TIME_ZONE })}</Text>
+          <Pressable key={slot} accessibilityRole="button" onPress={() => setPicked(slot)}
+            style={[s.chip, { minWidth: 96 }, picked === slot && s.chipOn]}>
+            <Text style={[s.bold, picked === slot && { color: "#fff" }]}>{hhmm(slot)}</Text>
           </Pressable>
         ))}
       </View>
+      {picked && (
+        <Section>
+          <Text style={s.body}>Book {who && people.length > 1 && who.id !== people[0].id ? who.first_name : "yourself"}
+            {doctor ? ` with ${doctor.full_name}` : ""} on {when(picked)} for {(visitType || PATIENT_VISIT_TYPES[0]).toLowerCase()}?</Text>
+          <Button title="Yes, book it" onPress={() => book(picked)} />
+          <Button title="Choose another time" variant="quiet" onPress={() => setPicked(null)} />
+        </Section>
+      )}
       {!!error && <Text style={s.error}>{error}</Text>}
       <Button title="Back" variant="quiet" onPress={onDone} />
     </ScrollView>
@@ -322,6 +380,43 @@ function Documents({ token, people, onDone }: { token: string; people: Patient[]
         );
       })}
       {docs?.length === 0 && <Text style={s.muted}>Nothing scanned yet.</Text>}
+      <Button title="Back" variant="quiet" onPress={onDone} />
+    </ScrollView>
+  );
+}
+
+
+function Results({ token, onDone }: { token: string; onDone: () => void }) {
+  const [results, setResults] = useState<PatientResult[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api<PatientResult[]>("/portal/results", {}, token).then(setResults).catch((e) => setError(e.message));
+  }, [token]);
+  const many = new Set((results ?? []).map((r) => r.patient_id)).size > 1;
+  return (
+    <ScrollView contentContainerStyle={s.pad}>
+      <Header title="My results" subtitle="Your doctor looks at every result and adds a note before it shows here." />
+      {!!error && <Text style={s.error}>{error}</Text>}
+      {results === null && !error && <ActivityIndicator color={c.jacaranda} />}
+      {results?.length === 0 && <Text style={s.muted}>No results yet.</Text>}
+      {results?.map((r) => {
+        const tone = r.patient_flag === "see_doctor" ? c.alert : r.patient_flag === "no_action" ? c.waiting : c.done;
+        return (
+          <View key={r.id} style={[s.listItem, { borderLeftColor: tone, gap: 6 }]}>
+            <Text style={s.bold}>{r.title}{many ? `, ${r.patient_name.split(" ")[0]}` : ""}</Text>
+            <Text style={s.small}>{new Date(r.taken_on).toLocaleDateString("en-ZA", { day: "numeric", month: "long", year: "numeric" })}</Text>
+            <Text style={[s.bold, { color: tone }]}>{r.patient_flag_label}</Text>
+            {!!r.patient_note && <Text style={s.body}>Your doctor says: “{r.patient_note}”</Text>}
+            {r.kind === "lab" ? r.values.map((v, i) => (
+              <Text key={i} style={[s.body, !!v.flag && { color: c.alert }]}>
+                {v.name}: {v.value} {v.unit}{v.flag ? ` (${FLAG_TEXT[v.flag]})` : ""}
+                {rangeText(v.low, v.high) ? <Text style={s.small}>{`  normal ${rangeText(v.low, v.high)}`}</Text> : null}
+              </Text>
+            )) : !!r.impression && <Text style={s.body}>{r.impression}</Text>}
+            {r.has_file && <Text style={s.small}>The full report is in the patient portal on the practice website.</Text>}
+          </View>
+        );
+      })}
       <Button title="Back" variant="quiet" onPress={onDone} />
     </ScrollView>
   );

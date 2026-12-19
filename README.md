@@ -39,6 +39,16 @@ Phase 2 adds.
 - Reception can scan a prescription but only doctors and nurses open it; billing staff see only
   medical aid cards. Every view is audited, and removing a scan needs a reason and keeps the file
 
+**Blood and radiology results** (practice web app, phone app and patient portal)
+- Capture blood results by panel (FBC, U&E, LFT, lipogram, HbA1c, thyroid, iron, PSA, HIV and more):
+  type only the numbers, units and typical adult reference ranges fill in (sex-specific where it
+  matters), and each value is flagged high, low or critical. Ranges can be changed to match the lab
+- Radiology reports with dropdowns for the type of scan, part of the body and side, plus the
+  impression, full report and an optional scan or PDF of the report
+- Trend chart for any test over time, with the normal range shaded
+- Results a nurse captures wait for a doctor to review. Patients only see a result after a doctor
+  shares it with a plain-language message; the SMS only says results are ready, never the values
+
 **Billing**
 - Signing a consultation creates a draft invoice from the practice price list
 - Approve, void, record payments (card, cash, EFT, medical aid), with protection against

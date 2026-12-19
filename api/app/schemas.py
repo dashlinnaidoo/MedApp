@@ -66,6 +66,7 @@ class PatientOut(ORM):
     contact_channel: ContactChannel
     proxy_name: str | None
     proxy_mobile: str | None
+    proxy_relationship: str | None = None
     guardian_patient_id: str | None
     medical_aid_scheme: str | None
     medical_aid_plan: str | None

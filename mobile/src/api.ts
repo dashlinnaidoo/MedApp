@@ -58,3 +58,28 @@ export const time = (iso: string) =>
   new Date(iso).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit", timeZone: TIME_ZONE });
 
 export const label = (s: string) => s.replaceAll("_", " ");
+
+// Blood and radiology results.
+export type ResultValue = { code?: string; name: string; value: number; unit: string;
+  low: number | null; high: number | null; flag: "" | "L" | "H" | "LL" | "HH" };
+
+export type StaffResult = {
+  id: string; kind: "lab" | "radiology"; title: string; taken_on: string; provider: string;
+  values: ResultValue[]; impression: string; finding: "normal" | "abnormal" | "urgent"; comment: string;
+  reviewed_at: string | null; released_at: string | null;
+};
+
+export type PatientResult = {
+  id: string; patient_id: string; patient_name: string; kind: "lab" | "radiology"; title: string;
+  taken_on: string; provider: string; values: ResultValue[]; impression: string; has_file: boolean;
+  patient_flag: string; patient_flag_label: string; patient_note: string;
+};
+
+export const FLAG_TEXT: Record<string, string> = { L: "Low", H: "High", LL: "Very low", HH: "Very high" };
+
+export function rangeText(low: number | null, high: number | null) {
+  if (low != null && high != null) return `${low}–${high}`;
+  if (high != null) return `under ${high}`;
+  if (low != null) return `over ${low}`;
+  return "";
+}

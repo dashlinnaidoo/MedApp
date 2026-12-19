@@ -1,16 +1,22 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { api, type Appointment } from "../api";
-import { Button, Field, Header, Section, c, s } from "../ui";
+import { FOLLOW_UPS, RX_DOSES, RX_DURATIONS, RX_FREQUENCIES, SICK_NOTE_DAYS } from "../options";
+import { Button, Field, Header, Pick, Section, c, s } from "../ui";
 
 type Code = { code: string; description: string };
 type Tariff = { code: string; description: string; amount_cents: number };
-type Rx = { medicine: string; dose: string; instructions: string };
+type Rx = { medicine: string; dose: string; frequency?: string; duration?: string; instructions: string };
 type Consult = {
   id: string; status: "draft" | "signed"; version: number; patient_id: string;
   vitals: Record<string, number | null>; symptoms: string; examination: string;
   diagnoses: Code[]; procedures: { code: string; description: string; quantity: number }[];
-  treatment_plan: string; prescriptions: Rx[]; follow_up: string; sick_note_days: number | null;
+  treatment_plan: string; prescriptions: Rx[]; follow_up: string; sick_note_days: number | null; sick_note_from: string | null;
+};
+
+const isoDaysAgo = (n: number) => {
+  const d = new Date(Date.now() - n * 86400000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
 const VITALS: [string, string][] = [
@@ -19,7 +25,7 @@ const VITALS: [string, string][] = [
   ["weight_kg", "Weight kg"], ["glucose_mmol", "Glucose mmol/L"],
 ];
 const DOCTOR_FIELDS = ["vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan",
-  "prescriptions", "follow_up", "sick_note_days"] as const;
+  "prescriptions", "follow_up", "sick_note_days", "sick_note_from"] as const;
 
 export default function Consultation({ token, appointment, role, onBack }: {
   token: string; appointment: Appointment; role: string; onBack: () => void;
@@ -125,31 +131,34 @@ export default function Consultation({ token, appointment, role, onBack }: {
           <Field label="Treatment plan" multiline value={d.treatment_plan} onChangeText={(v) => set("treatment_plan", v)} />
 
           <Section title="Prescription">
-            {d.prescriptions.map((r, i) => (
-              <View key={i} style={{ gap: 8, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: c.line }}>
-                <Field label="Medicine and strength" value={r.medicine}
-                  onChangeText={(v) => set("prescriptions", d.prescriptions.map((x, j) => j === i ? { ...x, medicine: v } : x))} />
-                <Field label="Dose" value={r.dose} placeholder="1 tablet twice a day"
-                  onChangeText={(v) => set("prescriptions", d.prescriptions.map((x, j) => j === i ? { ...x, dose: v } : x))} />
-                <Field label="Duration or instructions" value={r.instructions}
-                  onChangeText={(v) => set("prescriptions", d.prescriptions.map((x, j) => j === i ? { ...x, instructions: v } : x))} />
-                <Button title="Remove medicine" variant="quiet"
-                  onPress={() => set("prescriptions", d.prescriptions.filter((_, j) => j !== i))} />
-              </View>
-            ))}
+            {d.prescriptions.map((r, i) => {
+              const put = (k: keyof Rx, v: string) => set("prescriptions", d.prescriptions.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+              return (
+                <View key={i} style={{ gap: 8, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: c.line }}>
+                  <Field label="Medicine and strength" value={r.medicine} onChangeText={(v) => put("medicine", v)} />
+                  <Pick label="Dose" options={RX_DOSES} value={r.dose} onChange={(v) => put("dose", v)} other />
+                  <Pick label="How often" options={RX_FREQUENCIES} value={r.frequency ?? ""} onChange={(v) => put("frequency", v)} other />
+                  <Pick label="For how long" options={RX_DURATIONS} value={r.duration ?? ""} onChange={(v) => put("duration", v)} other />
+                  <Field label="Extra instructions (optional)" value={r.instructions} onChangeText={(v) => put("instructions", v)} />
+                  <Button title="Remove medicine" variant="quiet"
+                    onPress={() => set("prescriptions", d.prescriptions.filter((_, j) => j !== i))} />
+                </View>
+              );
+            })}
             <Button title="Add medicine" variant="secondary"
-              onPress={() => set("prescriptions", [...d.prescriptions, { medicine: "", dose: "", instructions: "" }])} />
+              onPress={() => set("prescriptions", [...d.prescriptions, { medicine: "", dose: "", frequency: "", duration: "", instructions: "" }])} />
           </Section>
 
-          <View style={[s.row]}>
-            <View style={{ flex: 1 }}>
-              <Field label="Sick note days" keyboardType="number-pad" value={d.sick_note_days == null ? "" : String(d.sick_note_days)}
-                onChangeText={(v) => set("sick_note_days", v === "" ? null : Number(v))} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Field label="Follow-up" value={d.follow_up} onChangeText={(v) => set("follow_up", v)} placeholder="2 weeks" />
-            </View>
-          </View>
+          <Section title="Sick note and follow-up">
+            <Pick label="Days off work" options={[{ value: "", label: "None" }, ...SICK_NOTE_DAYS.map((n) => ({ value: String(n), label: String(n) }))]}
+              value={d.sick_note_days == null ? "" : String(d.sick_note_days)}
+              onChange={(v) => set("sick_note_days", v === "" ? null : Number(v))} />
+            {!!d.sick_note_days && (
+              <Pick label="Off work from" options={[{ value: "", label: "Today" }, { value: isoDaysAgo(1), label: "Yesterday" }]}
+                value={d.sick_note_from ?? ""} onChange={(v) => setD({ ...d, sick_note_from: v || null })} />
+            )}
+            <Pick label="Follow-up" options={FOLLOW_UPS} value={d.follow_up} onChange={(v) => set("follow_up", v)} other />
+          </Section>
 
           <Section title="Billing items">
             {d.procedures.map((p, i) => (

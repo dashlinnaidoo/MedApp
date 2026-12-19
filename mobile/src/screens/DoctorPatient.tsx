@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { api, type Appointment, type Patient } from "../api";
-import { DocCard, ScanForm, uploadDoc, type Doc } from "../documents";
+import { FLAG_TEXT, api, rangeText, type Appointment, type Patient, type StaffResult } from "../api";
+import { DocCard, KINDS, ScanForm, uploadDoc, type Doc } from "../documents";
 import { Button, Header, Section, StatusPill, c, s } from "../ui";
 
 type Consultation = {
   id: string; status: string; created_at: string; symptoms: string; practitioner_name: string;
   diagnoses: { code: string; description: string }[];
-  prescriptions: { medicine: string; dose: string }[];
+  prescriptions: { medicine: string; dose: string; frequency?: string; duration?: string }[];
   vitals: Record<string, number | null>;
 };
 
@@ -27,9 +27,12 @@ export default function DoctorPatient({ token, appointment, role, onBack, onCons
   const [error, setError] = useState("");
   const [docs, setDocs] = useState<Doc[]>([]);
   const [scanning, setScanning] = useState(false);
+  const [results, setResults] = useState<StaffResult[]>([]);
 
   const loadDocs = () =>
-    api<Doc[]>(`/patients/${appointment.patient_id}/documents`, {}, token).then(setDocs).catch(() => {});
+    api<Doc[]>(`/patients/${appointment.patient_id}/documents`, {}, token)
+      // Lab and radiology reports show with their results below.
+      .then((all) => setDocs(all.filter((d) => KINDS.includes(d.kind)))).catch(() => {});
 
   useEffect(() => {
     loadDocs();
@@ -38,6 +41,7 @@ export default function DoctorPatient({ token, appointment, role, onBack, onCons
   useEffect(() => {
     api<Patient>(`/patients/${appointment.patient_id}`, {}, token).then(setP).catch((e) => setError(e.message));
     api<Consultation[]>(`/patients/${appointment.patient_id}/consultations`, {}, token).then(setHistory).catch(() => {});
+    api<StaffResult[]>(`/patients/${appointment.patient_id}/results`, {}, token).then(setResults).catch(() => {});
   }, [appointment.patient_id, token]);
 
   async function setTo(next: string) {
@@ -80,6 +84,25 @@ export default function DoctorPatient({ token, appointment, role, onBack, onCons
         <Button title={isNurse ? "Record vitals" : "Open consultation"} onPress={onConsult} />
       )}
 
+      <Text style={s.h2}>Results</Text>
+      {results.length === 0 && <Text style={s.muted}>No blood or radiology results yet.</Text>}
+      {results.slice(0, 8).map((r) => {
+        const tone = r.finding === "urgent" ? c.alert : r.finding === "abnormal" ? c.waiting : c.done;
+        return (
+          <View key={r.id} style={[s.listItem, { borderLeftColor: tone }]}>
+            <Text style={s.bold}>{r.title}</Text>
+            <Text style={s.small}>{new Date(r.taken_on).toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric" })}
+              {r.provider ? `, ${r.provider}` : ""}{r.reviewed_at ? "" : ", not reviewed yet"}</Text>
+            {r.kind === "lab" ? r.values.map((v, i) => (
+              <Text key={i} style={[s.body, !!v.flag && { color: c.alert }]}>
+                {v.name}: {v.value} {v.unit}{v.flag ? ` (${FLAG_TEXT[v.flag]})` : ""}
+                <Text style={s.small}>{rangeText(v.low, v.high) ? `  normal ${rangeText(v.low, v.high)}` : ""}</Text>
+              </Text>
+            )) : <Text style={s.body}>{r.impression}</Text>}
+          </View>
+        );
+      })}
+
       <Text style={s.h2}>Scanned documents</Text>
       {docs.length === 0 && <Text style={s.muted}>No medical aid card, outside prescriptions or sick notes scanned yet.</Text>}
       {docs.map((d) => <DocCard key={d.id} doc={d} token={token} filePath={`/documents/${d.id}/file`} />)}
@@ -92,7 +115,7 @@ export default function DoctorPatient({ token, appointment, role, onBack, onCons
           {h.diagnoses.map((d) => <Text key={d.code} style={s.bold}>{d.description} ({d.code})</Text>)}
           {!!h.symptoms && <Text style={s.muted}>{h.symptoms}</Text>}
           {h.vitals.bp_systolic != null && <Text style={s.body}>Blood pressure {h.vitals.bp_systolic}/{h.vitals.bp_diastolic ?? "?"}</Text>}
-          {h.prescriptions.map((r, i) => <Text key={i} style={s.body}>{r.medicine}, {r.dose}</Text>)}
+          {h.prescriptions.map((r, i) => <Text key={i} style={s.body}>{[r.medicine, r.dose, r.frequency, r.duration].filter(Boolean).join(", ")}</Text>)}
           <Text style={s.small}>{h.practitioner_name}{h.status === "draft" ? ", not signed yet" : ""}</Text>
         </Section>
       ))}
