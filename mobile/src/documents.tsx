@@ -1,7 +1,7 @@
 import { File, Paths } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import * as Sharing from "expo-sharing";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Image, Pressable, Text, View } from "react-native";
 import { API_URL, api } from "./api";
 import { Button, Field, Section, c, s } from "./ui";
@@ -65,7 +65,7 @@ export function ScanForm({ kind: initialKind, kinds = KINDS, people, onSave, onD
   onSave: (body: Record<string, unknown>) => Promise<unknown>;
   onDone: (saved: boolean) => void;
 }) {
-  const [kind, setKind] = useState<DocKind>(initialKind ?? kinds[0]);
+  const [kind, setKind] = useState<DocKind>(initialKind && kinds.includes(initialKind) ? initialKind : kinds[0]);
   const [forId, setForId] = useState(people?.[0]?.id);
   const [photo, setPhoto] = useState<{ uri: string; base64: string } | null>(null);
   const [side, setSide] = useState("Front");
@@ -259,8 +259,10 @@ export type CardDetails = {
  * patient's documents and reads the scheme, plan, member number and dependant
  * code off it. `onRead` fills the form; nothing is saved until the person presses Save.
  */
-export function CardScanButton({ path, token, forPatientId, onRead }: {
+export function CardScanButton({ path, token, forPatientId, onRead, autoStart = false }: {
   path: string; token: string; forPatientId?: string; onRead: (d: CardDetails) => void;
+  /** Open the camera straight away, e.g. from the home screen's "Scan my medical aid card". */
+  autoStart?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -283,6 +285,11 @@ export function CardScanButton({ path, token, forPatientId, onRead }: {
     } catch (e) { setError((e as Error).message); }
     setBusy(false);
   }
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (autoStart && !started.current) { started.current = true; scan("camera"); }
+  }, [autoStart]);
 
   return (
     <View style={{ gap: 8 }}>

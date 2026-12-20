@@ -8,7 +8,7 @@ import { Button, Field, Header, Pick, Section, StatusPill, c, s } from "../ui";
 type Me = Patient & { mobile_number: string | null; email: string | null; contact_channel: string;
   medical_aid_plan: string | null; dependant_code: string | null };
 type Practitioner = { id: string; full_name: string };
-type View_ = "home" | "book" | "details" | "documents" | "scan-card" | "results";
+type View_ = "home" | "book" | "details" | "details-scan" | "documents" | "results";
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-ZA", {
   weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: TIME_ZONE });
@@ -47,11 +47,12 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
 
   if (view === "book") return <Book token={token} people={people} onDone={() => { setView("home"); load(); }} />;
   if (view === "results") return <Results token={token} onDone={() => setView("home")} />;
-  if ((view === "documents" || view === "scan-card") && me) {
-    return <Documents token={token} people={people} startScan={view === "scan-card" ? "medical_aid_card" : null}
-      onDone={() => setView("home")} />;
+  if (view === "documents" && me) {
+    return <Documents token={token} people={people} onDone={() => setView("home")} />;
   }
-  if (view === "details" && me) return <Details token={token} me={me} onDone={() => { setView("home"); load(); }} />;
+  if ((view === "details" || view === "details-scan") && me) {
+    return <Details token={token} me={me} scanNow={view === "details-scan"} onDone={() => { setView("home"); load(); }} />;
+  }
   if (!me) return <ActivityIndicator style={{ flex: 1 }} size="large" color={c.jacaranda} />;
 
   const next = upcoming[0];
@@ -77,7 +78,8 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
         </Section>
       )}
       <Button title="Book an appointment" onPress={() => setView("book")} />
-      <Button title="Scan my medical aid card" variant="secondary" onPress={() => setView("scan-card")} />
+      {/* Card scanning lives on the details screen, where the card fills in the medical aid fields. */}
+      <Button title="Scan my medical aid card" variant="secondary" onPress={() => setView("details-scan")} />
 
       {upcoming.length > 0 && <Text style={s.h2}>Upcoming</Text>}
       {upcoming.map((a) => (
@@ -160,7 +162,9 @@ const CHANNELS = [
 // Medical aid cards are scanned from "Update my details", where the card fills in the form.
 const SCAN_HERE: DocKind[] = ["prescription", "sick_note"];
 
-function Details({ token, me, onDone }: { token: string; me: Me; onDone: () => void }) {
+function Details({ token, me, onDone, scanNow = false }: {
+  token: string; me: Me; onDone: () => void; scanNow?: boolean;
+}) {
   const [form, setForm] = useState({
     mobile_number: me.mobile_number ?? "", email: me.email ?? "",
     medical_aid_scheme: me.medical_aid_scheme ?? "", medical_aid_plan: me.medical_aid_plan ?? "",
@@ -194,7 +198,7 @@ function Details({ token, me, onDone }: { token: string; me: Me; onDone: () => v
       ))}
       <Text style={s.h2}>Medical aid</Text>
       <Text style={s.muted}>Scan the front of your card and we&apos;ll fill in the details for you to check.</Text>
-      <CardScanButton path="/portal/medical-aid-card" token={token} onRead={(d) => setForm((f) => ({
+      <CardScanButton path="/portal/medical-aid-card" token={token} autoStart={scanNow} onRead={(d) => setForm((f) => ({
         ...f,
         medical_aid_scheme: d.medical_aid_scheme ?? f.medical_aid_scheme,
         medical_aid_plan: d.medical_aid_plan ?? f.medical_aid_plan,
@@ -347,11 +351,9 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
   );
 }
 
-function Documents({ token, people, onDone, startScan = null }: {
-  token: string; people: Patient[]; onDone: () => void; startScan?: DocKind | null;
-}) {
+function Documents({ token, people, onDone }: { token: string; people: Patient[]; onDone: () => void }) {
   const [docs, setDocs] = useState<Doc[] | null>(null);
-  const [scanning, setScanning] = useState<DocKind | null>(startScan);
+  const [scanning, setScanning] = useState<DocKind | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(() => {
@@ -364,7 +366,7 @@ function Documents({ token, people, onDone, startScan = null }: {
   if (scanning) {
     return (
       <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
-        <Header title={KIND[scanning].scan} />
+        <Header title="Scan a document" subtitle="A prescription or a sick note" />
         <ScanForm kind={scanning} kinds={SCAN_HERE} people={people} onSave={uploadDoc("/portal/documents", token)}
           onDone={() => { setScanning(null); load(); }} />
       </ScrollView>
