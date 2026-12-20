@@ -28,7 +28,8 @@ Clinician = Annotated[StaffUser, Depends(require_roles(*CLINICAL))]
 Doctor = Annotated[StaffUser, Depends(require_roles(Role.doctor))]
 
 FIELDS = ("vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan",
-          "prescriptions", "follow_up", "sick_note_days", "sick_note_from")
+          "prescriptions", "follow_up", "sick_note_days", "sick_note_from", "sick_note_fitness",
+          "sick_note_show_diagnosis")
 # Nurses prepare the patient; diagnosis, treatment and prescriptions are the doctor's.
 NURSE_FIELDS = {"vitals", "symptoms"}
 

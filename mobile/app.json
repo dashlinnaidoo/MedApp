@@ -29,7 +29,7 @@
       [
         "expo-notifications",
         {
-          "color": "#5B3F99"
+          "color": "#0E7490"
         }
       ],
       "expo-sharing",

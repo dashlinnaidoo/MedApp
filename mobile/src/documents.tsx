@@ -234,7 +234,7 @@ export function DocCard({ doc, filePath, token, owner, onRemove }: {
           </View>
         </>
       )}
-      {busy && <ActivityIndicator color={c.jacaranda} />}
+      {busy && <ActivityIndicator color={c.primary} />}
       {!!error && <Text style={s.error}>{error}</Text>}
       {onRemove && <Button title="Remove" variant="quiet" onPress={() =>
         Alert.alert("Remove this document?", "It will no longer show here.", [
@@ -295,7 +295,7 @@ export function CardScanButton({ path, token, forPatientId, onRead, autoStart = 
     <View style={{ gap: 8 }}>
       <Button title={busy ? "Reading your card…" : "Scan my medical aid card"} onPress={() => scan("camera")} disabled={busy} />
       {!busy && <Button title="Use a photo I already took" variant="quiet" onPress={() => scan("library")} />}
-      {busy && <ActivityIndicator color={c.jacaranda} />}
+      {busy && <ActivityIndicator color={c.primary} />}
       {!!message && <Text style={read ? s.notice : s.muted}>{message}</Text>}
       {!!error && <Text style={s.error}>{error}</Text>}
     </View>

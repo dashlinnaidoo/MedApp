@@ -63,7 +63,7 @@ export default function App() {
     setMode(null);
   }, [mode, token]);
 
-  if (!ready || !fontsLoaded) return <ActivityIndicator style={{ flex: 1 }} size="large" color={c.jacaranda} />;
+  if (!ready || !fontsLoaded) return <ActivityIndicator style={{ flex: 1 }} size="large" color={c.primary} />;
 
   let screen;
   if (!mode) screen = <RoleChoice onChoose={choose} />;

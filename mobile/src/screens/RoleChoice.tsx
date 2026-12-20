@@ -5,8 +5,8 @@ import { c, s } from "../ui";
 function Choice({ title, text, onPress }: { title: string; text: string; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" onPress={onPress}
-      style={({ pressed }) => [s.section, { borderWidth: 1.5, borderColor: pressed ? c.jacaranda : c.line, padding: 20 }]}>
-      <Text style={[s.h2, { marginTop: 0, color: c.jacaranda }]}>{title}</Text>
+      style={({ pressed }) => [s.section, { borderWidth: 1.5, borderColor: pressed ? c.primary : c.line, padding: 20 }]}>
+      <Text style={[s.h2, { marginTop: 0, color: c.primary }]}>{title}</Text>
       <Text style={s.muted}>{text}</Text>
     </Pressable>
   );

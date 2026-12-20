@@ -223,11 +223,11 @@ function Trend({ code, results, onClose }: { code: string; results: Result[]; on
         <button className="secondary small" style={{ flex: "0 0 auto" }} onClick={onClose}>Close</button></div>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${last.name} trend`} style={{ width: "100%", maxWidth: W }}>
         <rect x={P} y={bandTop} width={W - 2 * P} height={Math.max(0, bandBottom - bandTop)} fill="var(--done-tint)" />
-        <polyline fill="none" stroke="var(--jacaranda)" strokeWidth="2"
+        <polyline fill="none" stroke="var(--primary)" strokeWidth="2"
           points={points.map((p, i) => `${x(i)},${y(p.value)}`).join(" ")} />
         {points.map((p, i) => (
           <g key={i}>
-            <circle cx={x(i)} cy={y(p.value)} r="4" fill={p.flag ? "var(--alert)" : "var(--jacaranda)"} />
+            <circle cx={x(i)} cy={y(p.value)} r="4" fill={p.flag ? "var(--alert)" : "var(--primary)"} />
             <text x={x(i)} y={y(p.value) - 8} textAnchor="middle" fontSize="11">{p.value}</text>
             <text x={x(i)} y={H - 8} textAnchor="middle" fontSize="10" fill="var(--muted)">{p.day.slice(2)}</text>
           </g>

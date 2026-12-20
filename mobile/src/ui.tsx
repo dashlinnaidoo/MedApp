@@ -6,20 +6,21 @@ import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } fro
  *
  * Typeface: Atkinson Hyperlegible, designed by the Braille Institute for low-vision
  * readers. Many patients are elderly, and clinicians read it at a glance.
- * Colour: Jacaranda purple (the trees that line Pretoria's streets) is the one
- * bold colour, used for actions and the check-in code. Status colours carry
- * meaning only: amber waiting, blue with a clinician, green done, red alerts.
+ * Colour: clinical teal (design-system/mediflow-practice/MASTER.md, from UI UX Pro
+ * Max's healthcare profile, darkened to pass 4.5:1 contrast) is the one bold colour,
+ * used for actions and the check-in code. Status colours carry meaning only: amber
+ * waiting, blue with a clinician, green done, red alerts.
  * System font scaling stays on, so phone accessibility settings apply.
  */
 
 export const c = {
-  ink: "#1F2433",
-  muted: "#5A6172",
-  paper: "#F4F5F7",
+  ink: "#12333F",
+  muted: "#4A5D66",
+  paper: "#F3F7F9",
   surface: "#FFFFFF",
-  line: "#DADDE3",
-  jacaranda: "#5B3F99",
-  jacarandaTint: "#EEE9F7",
+  line: "#D5E1E6",
+  primary: "#0E7490",
+  primaryTint: "#E6F4F7",
   waiting: "#9A6412",
   waitingTint: "#FDF3E1",
   withClinician: "#2459A6",
@@ -146,7 +147,7 @@ export function Header({ eyebrow, title, subtitle }: { eyebrow?: string; title: 
 export const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: c.paper },
   pad: { padding: 20, paddingBottom: 48, gap: 14 },
-  brand: { fontFamily: f.bold, color: c.jacaranda, fontSize: 16 },
+  brand: { fontFamily: f.bold, color: c.primary, fontSize: 16 },
   h1: { fontFamily: f.bold, fontSize: 31, lineHeight: 38, color: c.ink },
   h2: { fontFamily: f.bold, fontSize: 22, color: c.ink, marginTop: 12 },
   h3: { fontFamily: f.bold, fontSize: 19, color: c.ink },
@@ -158,9 +159,9 @@ export const s = StyleSheet.create({
   big: { fontFamily: f.bold, fontSize: 22, color: c.ink },
   code: { fontFamily: f.bold, letterSpacing: 3 },
   error: { fontFamily: f.regular, color: c.alert, fontSize: 17 },
-  notice: { fontFamily: f.regular, color: c.ink, fontSize: 17, lineHeight: 24, backgroundColor: c.jacarandaTint,
-    borderLeftWidth: 4, borderLeftColor: c.jacaranda, padding: 12, borderRadius: 6 },
-  link: { fontFamily: f.bold, color: c.jacaranda, textDecorationLine: "underline" },
+  notice: { fontFamily: f.regular, color: c.ink, fontSize: 17, lineHeight: 24, backgroundColor: c.primaryTint,
+    borderLeftWidth: 4, borderLeftColor: c.primary, padding: 12, borderRadius: 6 },
+  link: { fontFamily: f.bold, color: c.primary, textDecorationLine: "underline" },
   input: { fontFamily: f.regular, backgroundColor: c.surface, borderWidth: 1.5, borderColor: c.line,
     borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, fontSize: 20, color: c.ink },
   section: { backgroundColor: c.surface, borderRadius: 14, padding: 16, gap: 10, borderWidth: 1, borderColor: c.line },
@@ -171,19 +172,19 @@ export const s = StyleSheet.create({
   pillText: { fontFamily: f.bold, fontSize: 14 },
   button: { borderRadius: 12, paddingVertical: 15, paddingHorizontal: 18, alignItems: "center", minHeight: 54,
     justifyContent: "center" },
-  btn_primary: { backgroundColor: c.jacaranda },
-  btn_secondary: { backgroundColor: c.surface, borderWidth: 1.5, borderColor: c.jacaranda },
+  btn_primary: { backgroundColor: c.primary },
+  btn_secondary: { backgroundColor: c.surface, borderWidth: 1.5, borderColor: c.primary },
   btn_quiet: { backgroundColor: "transparent" },
   btn_danger: { backgroundColor: c.surface, borderWidth: 1.5, borderColor: c.alert },
   buttonText: { fontFamily: f.bold, fontSize: 19 },
   btnText_primary: { color: "#fff" },
-  btnText_secondary: { color: c.jacaranda },
-  btnText_quiet: { color: c.jacaranda, textDecorationLine: "underline" },
+  btnText_secondary: { color: c.primary },
+  btnText_quiet: { color: c.primary, textDecorationLine: "underline" },
   btnText_danger: { color: c.alert },
   chip: { backgroundColor: c.surface, borderWidth: 1.5, borderColor: c.line, borderRadius: 12,
     paddingVertical: 10, paddingHorizontal: 14, alignItems: "center", minWidth: 66 },
-  chipOn: { backgroundColor: c.jacaranda, borderColor: c.jacaranda },
-  ticket: { backgroundColor: c.jacaranda, borderRadius: 18, padding: 20, gap: 6 },
+  chipOn: { backgroundColor: c.primary, borderColor: c.primary },
+  ticket: { backgroundColor: c.primary, borderRadius: 18, padding: 20, gap: 6 },
   ticketText: { fontFamily: f.regular, color: "#E9E2F6", fontSize: 17 },
   ticketBig: { fontFamily: f.bold, color: "#fff", fontSize: 24 },
   ticketCode: { fontFamily: f.bold, color: "#fff", fontSize: 40, letterSpacing: 8 },

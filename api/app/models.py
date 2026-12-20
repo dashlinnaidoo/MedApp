@@ -89,6 +89,12 @@ class Practice(Base):
     name: Mapped[str] = mapped_column(String(200))
     # Board of Healthcare Funders practice number, needed for medical aid claims.
     bhf_practice_number: Mapped[str | None] = mapped_column(String(20))
+    # Printed on prescriptions, medical certificates and invoices.
+    address: Mapped[str | None] = mapped_column(Text)
+    phone: Mapped[str | None] = mapped_column(String(30))
+    email: Mapped[str | None] = mapped_column(String(254))
+    # Only once registered for VAT (compulsory above R2.3 million turnover a year).
+    vat_number: Mapped[str | None] = mapped_column(String(20))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -103,6 +109,10 @@ class StaffUser(Base):
     role: Mapped[Role] = mapped_column(Enum(Role))
     password_hash: Mapped[str] = mapped_column(String(100))
     mfa_secret: Mapped[str | None] = mapped_column(String(64))
+    # HPCSA (or SANC for nurses) registration number and qualification. Prescriptions
+    # (Medicines Act reg 33) and medical certificates (HPCSA rule 16) must show both.
+    hpcsa_number: Mapped[str | None] = mapped_column(String(20))
+    qualification: Mapped[str | None] = mapped_column(String(100))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
@@ -268,6 +278,10 @@ class Consultation(Base):
     sick_note_days: Mapped[int | None] = mapped_column(Integer)
     # First day the patient is booked off. Empty means the day of the consult.
     sick_note_from: Mapped[date | None] = mapped_column(Date)
+    # HPCSA rule 16: say whether the patient is totally unfit or fit for lighter duty,
+    # and only describe the illness when the patient agrees.
+    sick_note_fitness: Mapped[str | None] = mapped_column(String(20), default="unfit")
+    sick_note_show_diagnosis: Mapped[bool | None] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)
     signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     signed_by: Mapped[str | None] = mapped_column(String(36))
@@ -278,6 +292,14 @@ class Consultation(Base):
     @property
     def practitioner_name(self) -> str:
         return self.practitioner.full_name if self.practitioner else ""
+
+    @property
+    def practitioner_hpcsa_number(self) -> str | None:
+        return self.practitioner.hpcsa_number if self.practitioner else None
+
+    @property
+    def practitioner_qualification(self) -> str | None:
+        return self.practitioner.qualification if self.practitioner else None
 
 
 class ConsultationVersion(Base):

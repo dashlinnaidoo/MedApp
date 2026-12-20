@@ -1,10 +1,13 @@
 """Billing rules shared by the consultation and billing routers."""
 
-from datetime import datetime, timezone
+import calendar
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .config import get_settings
 from .models import Consultation, Invoice, InvoiceLine, InvoiceStatus, Patient, Tariff
 from .schemas import InvoiceLineOut, InvoiceOut, PaymentOut
 
@@ -73,5 +76,21 @@ def to_out(db: Session, inv: Invoice) -> InvoiceOut:
         balance_cents=0 if inv.status == InvoiceStatus.void else total - paid,
         medical_aid_estimate_cents=min(inv.medical_aid_estimate_cents, total),
         patient_estimate_cents=max(total - inv.medical_aid_estimate_cents, 0),
-        claim_status=inv.claim_status, claim_note=inv.claim_note, created_at=inv.created_at,
+        claim_status=inv.claim_status, claim_note=inv.claim_note,
+        service_date=(served := service_date(db, inv)), claim_deadline=add_months(served, 4),
+        created_at=inv.created_at,
     )
+
+
+def service_date(db: Session, inv: Invoice) -> date:
+    """The day the patient was seen: the consultation's, else the invoice's."""
+    c = db.get(Consultation, inv.consultation_id) if inv.consultation_id else None
+    when = c.created_at if c else inv.created_at
+    tz = ZoneInfo(get_settings().practice_timezone)
+    return when.astimezone(tz).date() if when.tzinfo else when.date()
+
+
+def add_months(d: date, months: int) -> date:
+    y, m = divmod(d.month - 1 + months, 12)
+    year, month = d.year + y, m + 1
+    return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))

@@ -85,7 +85,7 @@ export default function ConsultationScreen() {
     setError(""); setMsg("");
     const fields = isDoctor
       ? ["vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan", "prescriptions",
-         "follow_up", "sick_note_days", "sick_note_from"] as const
+         "follow_up", "sick_note_days", "sick_note_from", "sick_note_fitness", "sick_note_show_diagnosis"] as const
       : ["vitals", "symptoms"] as const;
     const body: Record<string, unknown> = {};
     for (const f of fields) {
@@ -218,6 +218,20 @@ export default function ConsultationScreen() {
                       <input type="date" style={{ marginTop: "0.4rem" }} max={iso(new Date())} value={draft.sick_note_from}
                         onChange={(e) => set("sick_note_from", e.target.value || null)} />
                     )}</div>
+                )}
+                {!!draft.sick_note_days && (
+                  <div><label htmlFor="fitness">Fitness for work</label>
+                    <select id="fitness" value={draft.sick_note_fitness}
+                      onChange={(e) => set("sick_note_fitness", e.target.value as Consultation["sick_note_fitness"])}>
+                      <option value="unfit">Totally unfit for work</option>
+                      <option value="light_duty">Fit for lighter duties only</option>
+                    </select>
+                    <label style={{ fontWeight: 400, display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
+                      <input type="checkbox" style={{ width: "auto", minHeight: 0, marginTop: "0.3rem" }}
+                        checked={draft.sick_note_show_diagnosis}
+                        onChange={(e) => set("sick_note_show_diagnosis", e.target.checked)} />
+                      <span>Patient agrees to show the diagnosis on the certificate</span>
+                    </label></div>
                 )}
                 <div><label>Follow-up</label>
                   <Choice ariaLabel="Follow-up" value={draft.follow_up} onChange={(v) => set("follow_up", v)} options={FOLLOW_UPS} />

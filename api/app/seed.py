@@ -83,7 +83,9 @@ def run(reset: bool = False) -> None:
         print("Already seeded. Run `python -m app.seed --reset` to start again.")
         return
 
-    practice = Practice(id=DEMO_PRACTICE_ID, name="Jacaranda Family Practice", bhf_practice_number="0000000")
+    practice = Practice(id=DEMO_PRACTICE_ID, name="Jacaranda Family Practice", bhf_practice_number="0000000",
+                        address="12 Church Street, Hatfield, Pretoria, 0083", phone="012 000 0000",
+                        email="rooms@demo.test")
     db.add(practice)
     db.flush()
     pid = practice.id
@@ -96,6 +98,9 @@ def run(reset: bool = False) -> None:
         users[email] = u
     db.flush()
     dr1, dr2 = users["doctor@demo.test"], users["doctor2@demo.test"]
+    # Demo registration numbers (not real) so prescriptions and sick notes print in full.
+    dr1.hpcsa_number, dr1.qualification = "MP0000001", "MBChB"
+    dr2.hpcsa_number, dr2.qualification = "MP0000002", "MBChB, DipPEC(SA)"
 
     # Dr Patel: weekdays 08:00-17:00. Dr Dlamini: weekdays 08:00-13:00 and Saturday mornings.
     for wd in range(5):

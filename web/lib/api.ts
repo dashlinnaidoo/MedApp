@@ -113,11 +113,15 @@ export function formatTime(iso: string) {
 export type Role =
   | "doctor" | "receptionist" | "nurse" | "billing_admin" | "practice_manager" | "system_admin";
 
-export type Me = { id: string; practice_id: string; email: string; full_name: string; role: Role };
+export type Me = { id: string; practice_id: string; email: string; full_name: string; role: Role;
+  hpcsa_number?: string | null; qualification?: string | null };
+/** Printed on prescriptions, medical certificates and invoices. */
+export type Practice = { id: string; name: string; bhf_practice_number: string | null; address: string | null;
+  phone: string | null; email: string | null; vat_number: string | null };
 
 export type Patient = {
   id: string; first_name: string; last_name: string; date_of_birth: string; sex: string | null;
-  id_number: string | null; mobile_number: string | null; email: string | null;
+  id_number: string | null; mobile_number: string | null; email: string | null; address?: string | null;
   contact_channel: string; proxy_name: string | null; proxy_mobile: string | null; proxy_relationship?: string | null;
   guardian_patient_id: string | null; medical_aid_scheme: string | null; medical_aid_plan: string | null;
   medical_aid_number: string | null; dependant_code: string | null;
@@ -131,7 +135,7 @@ export type Invoice = {
   icd10_codes: string[]; lines: { code: string; description: string; quantity: number; unit_cents: number }[];
   payments: { id: string; amount_cents: number; method: string; reference: string | null; received_at: string }[];
   total_cents: number; paid_cents: number; balance_cents: number;
-  medical_aid_estimate_cents: number; patient_estimate_cents: number; claim_status: string; claim_note: string | null; created_at: string;
+  medical_aid_estimate_cents: number; patient_estimate_cents: number; claim_status: string; claim_note: string | null; service_date: string; claim_deadline: string; created_at: string;
 };
 
 export type Consultation = {
@@ -140,7 +144,9 @@ export type Consultation = {
   diagnoses: { code: string; description: string }[];
   procedures: { code: string; description: string; quantity: number }[];
   treatment_plan: string; prescriptions: Prescription[];
-  follow_up: string; sick_note_days: number | null; sick_note_from: string | null; practitioner_name: string; version: number; signed_at: string | null; created_at: string;
+  follow_up: string; sick_note_days: number | null; sick_note_from: string | null;
+  sick_note_fitness: "unfit" | "light_duty"; sick_note_show_diagnosis: boolean; practitioner_name: string;
+  practitioner_hpcsa_number: string | null; practitioner_qualification: string | null; version: number; signed_at: string | null; created_at: string;
 };
 
 export type Prescription = {

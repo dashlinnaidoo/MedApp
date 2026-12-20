@@ -53,7 +53,7 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
   if ((view === "details" || view === "details-scan") && me) {
     return <Details token={token} me={me} scanNow={view === "details-scan"} onDone={() => { setView("home"); load(); }} />;
   }
-  if (!me) return <ActivityIndicator style={{ flex: 1 }} size="large" color={c.jacaranda} />;
+  if (!me) return <ActivityIndicator style={{ flex: 1 }} size="large" color={c.primary} />;
 
   const next = upcoming[0];
 
@@ -83,7 +83,7 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
 
       {upcoming.length > 0 && <Text style={s.h2}>Upcoming</Text>}
       {upcoming.map((a) => (
-        <View key={a.id} style={[s.listItem, { borderLeftColor: c.jacaranda }]}>
+        <View key={a.id} style={[s.listItem, { borderLeftColor: c.primary }]}>
           <Text style={s.bold}>{when(a.starts_at)}</Text>
           <Text style={s.muted}>{a.consultation_type}{family.length ? `, for ${nameOf(a.patient_id)}` : ""}</Text>
           <View style={[s.row, { justifyContent: "space-between", marginTop: 6 }]}>
@@ -327,7 +327,7 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
         })}
       </ScrollView>
       <Text style={s.label}>Time</Text>
-      {slots === null && <ActivityIndicator color={c.jacaranda} />}
+      {slots === null && <ActivityIndicator color={c.primary} />}
       {slots?.length === 0 && <Text style={s.muted}>No open times on this day. Try another day or doctor.</Text>}
       <View style={[s.row, { flexWrap: "wrap" }]}>
         {slots?.map((slot) => (
@@ -379,7 +379,7 @@ function Documents({ token, people, onDone }: { token: string; people: Patient[]
       {SCAN_HERE.map((k) => <Button key={k} title={KIND[k].scan} variant="secondary" onPress={() => setScanning(k)} />)}
       <Text style={s.small}>To scan your medical aid card, go to Update my details. It fills in your details from the card.</Text>
       {!!error && <Text style={s.error}>{error}</Text>}
-      {docs === null && !error && <ActivityIndicator color={c.jacaranda} />}
+      {docs === null && !error && <ActivityIndicator color={c.primary} />}
       {KINDS.map((k) => {
         const list = (docs ?? []).filter((d) => d.kind === k);
         if (!list.length) return null;
@@ -417,7 +417,7 @@ function Results({ token, onDone }: { token: string; onDone: () => void }) {
     <ScrollView contentContainerStyle={s.pad}>
       <Header title="My results" subtitle="Your doctor looks at every result and adds a note before it shows here." />
       {!!error && <Text style={s.error}>{error}</Text>}
-      {results === null && !error && <ActivityIndicator color={c.jacaranda} />}
+      {results === null && !error && <ActivityIndicator color={c.primary} />}
       {results?.length === 0 && <Text style={s.muted}>No results yet.</Text>}
       {results?.map((r) => {
         const tone = r.patient_flag === "see_doctor" ? c.alert : r.patient_flag === "no_action" ? c.waiting : c.done;

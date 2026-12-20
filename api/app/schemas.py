@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from .models import AppointmentStatus, BookingSource, ContactChannel, DocumentKind, ResultKind, Role
 
@@ -28,6 +28,8 @@ class StaffOut(ORM):
     email: str
     full_name: str
     role: Role
+    hpcsa_number: str | None = None
+    qualification: str | None = None
 
 
 # --- patients -----------------------------------------------------------
@@ -63,6 +65,8 @@ class PatientOut(ORM):
     id_number: str | None
     mobile_number: str | None
     email: str | None
+    # Prescriptions must show the patient's address (Medicines Act reg 33).
+    address: str | None = None
     contact_channel: ContactChannel
     proxy_name: str | None
     proxy_mobile: str | None
@@ -161,12 +165,25 @@ class StaffIn(BaseModel):
     full_name: str
     role: Role
     password: str = Field(min_length=10)
+    hpcsa_number: str | None = Field(default=None, max_length=20)
+    qualification: str | None = Field(default=None, max_length=100)
 
 
 class StaffUpdate(BaseModel):
     full_name: str | None = None
     role: Role | None = None
     is_active: bool | None = None
+    hpcsa_number: str | None = Field(default=None, max_length=20)
+    qualification: str | None = Field(default=None, max_length=100)
+
+
+class PracticeIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    bhf_practice_number: str | None = Field(default=None, max_length=20)
+    address: str | None = None
+    phone: str | None = Field(default=None, max_length=30)
+    email: str | None = Field(default=None, max_length=254)
+    vat_number: str | None = Field(default=None, max_length=20)
 
 
 class StaffListOut(StaffOut):
@@ -261,6 +278,8 @@ class ConsultationUpdate(BaseModel):
     follow_up: str | None = None
     sick_note_days: int | None = Field(default=None, ge=0, le=60)
     sick_note_from: date | None = None
+    sick_note_fitness: Literal["unfit", "light_duty"] | None = None
+    sick_note_show_diagnosis: bool | None = None
     # Required when changing a signed consultation.
     amendment_reason: str | None = None
 
@@ -281,7 +300,21 @@ class ConsultationOut(ORM):
     follow_up: str
     sick_note_days: int | None
     sick_note_from: date | None = None
+    sick_note_fitness: str = "unfit"
+    sick_note_show_diagnosis: bool = False
     practitioner_name: str = ""
+    practitioner_hpcsa_number: str | None = None
+    practitioner_qualification: str | None = None
+
+    @field_validator("sick_note_fitness", mode="before")
+    @classmethod
+    def _fitness_default(cls, v):
+        return v or "unfit"
+
+    @field_validator("sick_note_show_diagnosis", mode="before")
+    @classmethod
+    def _show_default(cls, v):
+        return bool(v)
     version: int
     signed_at: datetime | None
     created_at: datetime
@@ -359,6 +392,10 @@ class InvoiceOut(BaseModel):
     patient_estimate_cents: int
     claim_status: str
     claim_note: str | None = None
+    # Medical Schemes Act reg 6: a scheme may refuse a claim sent after the end of
+    # the fourth month from the date of service.
+    service_date: date
+    claim_deadline: date
     created_at: datetime
 
 

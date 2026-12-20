@@ -107,20 +107,33 @@ function InvoiceRow({ inv, expanded, isBilling, role, onToggle, act }: {
   const [rejectReason, setRejectReason] = useState(CLAIM_REJECTION_REASONS[0]);
   const needsRef = ["card", "eft", "online"].includes(method);
   const canApprove = isBilling || role === "doctor";
+  // Medical Schemes Act reg 6: schemes may refuse claims sent after four months from the date of service.
+  const claimOpen = inv.status !== "void" && inv.medical_aid_estimate_cents > 0
+    && ["not_submitted", "rejected"].includes(inv.claim_status);
+  const daysLeft = Math.ceil((new Date(`${inv.claim_deadline}T23:59:59`).getTime() - Date.now()) / 86400000);
+  const deadline = claimOpen && (
+    <span className={daysLeft < 0 ? "deadline-past" : daysLeft <= 30 ? "deadline-soon" : "muted"}>
+      {daysLeft < 0 ? `Claim deadline passed ${formatDate(inv.claim_deadline)}` : `Claim by ${formatDate(inv.claim_deadline)}`}
+    </span>
+  );
 
   return (
     <>
-      <tr onClick={onToggle} style={{ cursor: "pointer" }}>
+      <tr onClick={onToggle} style={{ cursor: "pointer" }} tabIndex={0} aria-expanded={expanded}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle(); } }}>
         <td>{inv.number}</td>
         <td><Link href={`/patients/${inv.patient_id}`} onClick={(e) => e.stopPropagation()}>{inv.patient_name}</Link></td>
-        <td>{formatDate(inv.created_at)}</td>
-        <td>{rands(inv.total_cents)}</td>
-        <td>Balance {rands(inv.balance_cents)}</td>
-        <td><Pill s={inv.status} /> <Pill s={inv.claim_status} prefix="Claim: " /></td>
+        <td>{formatDate(inv.service_date)}</td>
+        <td className="num">{rands(inv.total_cents)}</td>
+        <td className="num">Balance {rands(inv.balance_cents)}</td>
+        <td><Pill s={inv.status} /> <Pill s={inv.claim_status} prefix="Claim: " />
+          {deadline && <><br /><small>{deadline}</small></>}</td>
       </tr>
       {expanded && (
         <tr><td colSpan={6}>
-          <p>ICD-10: {inv.icd10_codes.join(", ") || "—"}</p>
+          <p>Date of service {formatDate(inv.service_date)}. ICD-10: {inv.icd10_codes.join(", ") || "—"}</p>
+          {deadline && <p>{deadline}. <span className="muted">Medical aids may refuse claims sent later than four months
+            after the date of service.</span></p>}
           <table><tbody>
             {inv.lines.map((l, i) => <tr key={i}><td>{l.code}</td><td>{l.description}</td><td>× {l.quantity}</td>
               <td>{rands(l.unit_cents * l.quantity)}</td></tr>)}

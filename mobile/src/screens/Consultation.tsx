@@ -56,7 +56,7 @@ export default function Consultation({ token, appointment, role, onBack }: {
 
   if (!d || !saved) {
     return error ? <View style={s.pad}><Text style={s.error}>{error}</Text><Button title="Back" variant="quiet" onPress={onBack} /></View>
-      : <ActivityIndicator style={{ flex: 1 }} size="large" color={c.jacaranda} />;
+      : <ActivityIndicator style={{ flex: 1 }} size="large" color={c.primary} />;
   }
 
   const signed = saved.status === "signed";

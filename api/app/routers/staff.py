@@ -12,6 +12,7 @@ from ..models import Practice, PractitionerSchedule, Role, StaffUser
 from ..scheduling import open_slots
 from ..schemas import (
     MfaSetupOut,
+    PracticeIn,
     PractitionerOut,
     ScheduleBlock,
     StaffIn,
@@ -30,7 +31,8 @@ CLINICIANS = (Role.doctor, Role.nurse)
 
 def _out(u: StaffUser) -> StaffListOut:
     return StaffListOut(id=u.id, practice_id=u.practice_id, email=u.email, full_name=u.full_name,
-                        role=u.role, is_active=u.is_active, mfa_enabled=bool(u.mfa_secret))
+                        role=u.role, is_active=u.is_active, mfa_enabled=bool(u.mfa_secret),
+                        hpcsa_number=u.hpcsa_number, qualification=u.qualification)
 
 
 def _get(db: Session, practice_id: str, staff_id: str) -> StaffUser:
@@ -55,7 +57,8 @@ def add_staff(body: StaffIn, user: Manager, db: DB):
     if body.role == Role.system_admin and user.role != Role.system_admin:
         raise HTTPException(403, "Only a system administrator can add administrators")
     u = StaffUser(practice_id=user.practice_id, email=email, full_name=body.full_name,
-                  role=body.role, password_hash=hash_password(body.password))
+                  role=body.role, password_hash=hash_password(body.password),
+                  hpcsa_number=body.hpcsa_number, qualification=body.qualification)
     db.add(u)
     db.flush()
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="create",
@@ -88,10 +91,29 @@ def setup_mfa(user: Anyone, db: DB):
     return MfaSetupOut(secret=secret, otpauth_uri=uri)
 
 
+PRACTICE_FIELDS = ("name", "bhf_practice_number", "address", "phone", "email", "vat_number")
+
+
+def _practice_out(p: Practice) -> dict:
+    return {"id": p.id, **{k: getattr(p, k) for k in PRACTICE_FIELDS}}
+
+
 @router.get("/practice")
 def my_practice(user: Anyone, db: DB):
+    return _practice_out(db.get(Practice, user.practice_id))
+
+
+@router.put("/practice")
+def update_practice(body: PracticeIn, user: Manager, db: DB):
+    """The details printed on prescriptions, medical certificates and invoices."""
     p = db.get(Practice, user.practice_id)
-    return {"id": p.id, "name": p.name, "bhf_practice_number": p.bhf_practice_number}
+    for k, v in body.model_dump().items():
+        v = v.strip() if isinstance(v, str) else v
+        setattr(p, k, v or (p.name if k == "name" else None))
+    audit.record(db, practice_id=user.practice_id, actor=user.id, action="update",
+                 entity="practice", entity_id=p.id)
+    db.commit()
+    return _practice_out(p)
 
 
 @router.get("/practitioners", response_model=list[PractitionerOut])

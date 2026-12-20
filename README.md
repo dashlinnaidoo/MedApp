@@ -13,6 +13,7 @@ Phase 2 adds.
 | `api/` | Backend API and database | Python, FastAPI, PostgreSQL |
 | `web/` | Practice app for staff, waiting-room kiosk, patient web portal | TypeScript, Next.js |
 | `mobile/` | Patient app for the App Store and Google Play | TypeScript, React Native (Expo) |
+| `design-system/` | Design tokens and rules from UI UX Pro Max ([MASTER.md](design-system/mediflow-practice/MASTER.md)) | |
 | `docs/` | [Technology choices](docs/ARCHITECTURE.md), [testing on a phone](docs/TESTING_ON_A_PHONE.md), [launch plan](docs/LAUNCH.md) | |
 
 ## What it does
@@ -29,7 +30,8 @@ Phase 2 adds.
 - Nurses record vitals and symptoms; only doctors diagnose, prescribe and sign
 - Every change is versioned. Changing a signed record needs a reason.
 - Patient medical timeline with allergy alerts
-- Printable consultation summary, prescription and medical certificate
+- Printable consultation summary, prescription (Medicines Act reg 33) and medical certificate (HPCSA
+  rule 16: fitness for work, and the illness shown only with the patient's consent)
 
 **Scanned documents** (practice web app, phone app and patient portal)
 - Scan prescriptions (e.g. from a specialist) and sick notes with a tablet or phone camera, or
@@ -61,8 +63,11 @@ Phase 2 adds.
 - Estimated medical aid and patient portions, kept separate from confirmed claim results
 - Manual claim status tracking (submitted, accepted, rejected) until Phase 2 connects a claims switch
 - Daily cash-up and outstanding accounts by age
+- The date by which each medical aid claim must be sent (four months from the date of service)
 
 **Practice manager**
+- Practice details (address, practice number, VAT number) and each clinician's HPCSA or SANC number
+  and qualification, which print on prescriptions and medical certificates as South African law requires
 - Add and deactivate staff, set roles and doctors' working hours
 - Authenticator-app MFA for any staff member
 
