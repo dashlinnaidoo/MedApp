@@ -11,6 +11,8 @@ export default function Kiosk() {
   const [mode, setMode] = useState<"ref" | "id">("ref");
   const [reference, setReference] = useState("");
   const [idNumber, setIdNumber] = useState("");
+  // Passport and permit numbers have letters, so only SA IDs get the number keypad.
+  const [idType, setIdType] = useState("sa_id");
   const [dob, setDob] = useState("");
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState("");
@@ -62,8 +64,15 @@ export default function Kiosk() {
           </>
         ) : (
           <>
-            <label htmlFor="idn">ID or passport number</label>
-            <input id="idn" inputMode="numeric" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} required />
+            <label htmlFor="idtype">I have a</label>
+            <select id="idtype" value={idType} onChange={(e) => setIdType(e.target.value)}>
+              <option value="sa_id">South African ID</option>
+              <option value="passport">Passport</option>
+              <option value="permit">Asylum or refugee permit</option>
+            </select>
+            <label htmlFor="idn">{idType === "sa_id" ? "ID number" : "Document number"}</label>
+            <input id="idn" inputMode={idType === "sa_id" ? "numeric" : "text"} autoCapitalize="characters"
+              value={idNumber} onChange={(e) => setIdNumber(e.target.value)} required />
             <label htmlFor="dob">Date of birth</label>
             <input id="dob" type="date" value={dob} onChange={(e) => setDob(e.target.value)} required />
           </>

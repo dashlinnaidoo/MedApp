@@ -73,5 +73,5 @@ def to_out(db: Session, inv: Invoice) -> InvoiceOut:
         balance_cents=0 if inv.status == InvoiceStatus.void else total - paid,
         medical_aid_estimate_cents=min(inv.medical_aid_estimate_cents, total),
         patient_estimate_cents=max(total - inv.medical_aid_estimate_cents, 0),
-        claim_status=inv.claim_status, created_at=inv.created_at,
+        claim_status=inv.claim_status, claim_note=inv.claim_note, created_at=inv.created_at,
     )

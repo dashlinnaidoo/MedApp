@@ -5,7 +5,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
-from .db import Base, engine
+from .db import engine, prepare_sqlite
 from .realtime import hub
 from .routers import (
     appointments,
@@ -16,8 +16,13 @@ from .routers import (
     documents,
     patients,
     portal,
+    results,
     staff,
 )
+
+# localhost and private network addresses (home and office Wi-Fi), any port.
+LAN_ORIGINS = (r"^https?://(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+"
+               r"|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$")
 
 
 @asynccontextmanager
@@ -25,7 +30,7 @@ async def lifespan(_: FastAPI):
     # Quick-look mode with SQLite creates tables automatically. PostgreSQL
     # databases are managed by Alembic migrations: `alembic upgrade head`.
     if engine.url.get_backend_name() == "sqlite":
-        Base.metadata.create_all(engine)
+        prepare_sqlite()
     yield
 
 
@@ -39,12 +44,13 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_origin_list,
+    allow_origin_regex=LAN_ORIGINS if get_settings().cors_allow_lan else None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-for r in (auth, staff, patients, appointments, checkin, consultations, billing, documents, portal):
+for r in (auth, staff, patients, appointments, checkin, consultations, billing, documents, results, portal):
     app.include_router(r.router)
 
 

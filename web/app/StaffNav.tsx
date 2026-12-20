@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CASHIER, FRONT_DESK, nice, setToken, type Me } from "@/lib/api";
+import { CASHIER, CLINICAL, FRONT_DESK, nice, setToken, type Me } from "@/lib/api";
 
 const LINKS: { href: string; text: string; roles: string[] }[] = [
   { href: "/reception", text: "Today", roles: FRONT_DESK },
   { href: "/book", text: "Book a visit", roles: FRONT_DESK },
   { href: "/patients", text: "Patients", roles: FRONT_DESK },
+  { href: "/results", text: "Results", roles: [...CLINICAL, "system_admin"] },
   { href: "/billing", text: "Billing", roles: CASHIER },
   { href: "/staff", text: "Staff and hours", roles: ["practice_manager", "system_admin"] },
   { href: "/kiosk", text: "Check-in kiosk", roles: FRONT_DESK },

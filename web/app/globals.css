@@ -160,3 +160,43 @@ tr.stripe.s-completed, tr.stripe.s-cancelled, tr.stripe.s-no_show { color: var(-
 .doc small { color: var(--muted); }
 .scan-box { background: var(--paper); border-radius: 8px; padding: 1rem; margin-top: 0.75rem; }
 .scan-box img.preview { max-width: 100%; max-height: 280px; border-radius: 6px; display: block; margin-top: 0.75rem; }
+
+/* Blood and radiology results. */
+.result { border: 1px solid var(--line); border-left: 4px solid var(--done); border-radius: 8px; padding: 0.75rem 1rem; margin-top: 0.75rem; }
+.result.f-abnormal { border-left-color: var(--waiting); }
+.result.f-urgent { border-left-color: var(--alert); }
+.result p { margin: 0.4rem 0; }
+table.lab td, table.lab th { padding: 0.35rem 0.5rem; }
+td.flag-bad { color: var(--alert); }
+.flag { display: inline-block; margin-left: 0.4rem; padding: 0 0.35rem; border-radius: 4px; font-size: 0.78rem; font-weight: 700;
+  background: var(--alert-tint); color: var(--alert); }
+.flag.f-LL, .flag.f-HH { background: var(--alert); color: #fff; }
+.rx { border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.75rem; margin-bottom: 0.6rem; }
+
+/* Phones and small tablets: every staff screen works one-handed on a phone. */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+@media (max-width: 820px) {
+  header.top { gap: 0.25rem; }
+  header.top a.nav { padding: 0.5rem 0.65rem; }
+  header.top .who br, header.top .who span { display: none; }
+  header.top .who a { margin: 0 0 0 0.75rem; }
+}
+@media (max-width: 700px) {
+  main { padding: 1rem 0.85rem 3rem; }
+  h1 { font-size: 1.5rem; }
+  .card { padding: 1rem; }
+  /* Wide tables scroll sideways inside their card instead of squashing the page. */
+  .card table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .card table td, .card table th { white-space: nowrap; }
+  .card table.lab td, .result td { white-space: normal; }
+  .row > * { flex-basis: 100%; }
+  .row > button, .row > a, .row .row > * { flex-basis: auto; }
+  button, select, input { min-height: 44px; }
+  button.small { min-height: 38px; }
+  .tabs { flex-wrap: wrap; }
+  .page-head { align-items: flex-start; }
+  .auth aside { padding: 1.5rem; }
+  .auth aside h1 { font-size: 1.8rem; }
+  .printable { padding: 1rem; margin: 0.5rem; }
+  .docs { grid-template-columns: 1fr 1fr; }
+}

@@ -30,7 +30,13 @@ CAN_OPEN: dict[DocumentKind, set[Role]] = {
                                     Role.billing_admin},
     DocumentKind.sick_note: {Role.receptionist, Role.nurse, Role.doctor, Role.practice_manager},
     DocumentKind.prescription: {Role.nurse, Role.doctor},
+    DocumentKind.lab_report: {Role.nurse, Role.doctor},
+    DocumentKind.radiology_report: {Role.nurse, Role.doctor},
 }
+
+# Reports behind blood and radiology results reach patients only through a
+# released result, never in the patient's document list.
+RESULT_KINDS = {DocumentKind.lab_report, DocumentKind.radiology_report}
 
 
 def staff_can_open(role: Role, kind: DocumentKind) -> bool:

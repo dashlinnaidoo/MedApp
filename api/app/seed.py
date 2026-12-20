@@ -11,9 +11,10 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from . import results_catalogue
 from .billing import draft_from_consultation
 from .config import get_settings
-from .db import Base, SessionLocal, engine
+from .db import Base, SessionLocal, engine, prepare_sqlite
 from .models import (
     Appointment,
     AppointmentStatus,
@@ -24,10 +25,12 @@ from .models import (
     ContactChannel,
     InvoiceStatus,
     Patient,
+    PatientResult,
     Payment,
     PaymentMethod,
     Practice,
     PractitionerSchedule,
+    ResultKind,
     Role,
     StaffUser,
     Tariff,
@@ -72,7 +75,7 @@ def wipe(db) -> None:
 
 def run(reset: bool = False) -> None:
     if engine.url.get_backend_name() == "sqlite":
-        Base.metadata.create_all(engine)
+        prepare_sqlite()
     db = SessionLocal()
     if reset:
         wipe(db)
@@ -117,7 +120,7 @@ def run(reset: bool = False) -> None:
                     mobile_number="+27820000001", email="sarah@example.com",
                     contact_channel=ContactChannel.app, medical_aid_scheme="Sunrise Health",
                     medical_aid_plan="Classic", medical_aid_number="SH100200", dependant_code="00",
-                    allergies=["Penicillin"])
+                    allergies=["Penicillin"], sex="female")
     lily = patient("Lily", "Naidoo", date(2018, 2, 3), guardian_patient_id=sarah.id,
                    contact_channel=ContactChannel.proxy, proxy_name="Sarah Naidoo",
                    proxy_mobile="+27820000001", proxy_relationship="Mother",
@@ -127,13 +130,13 @@ def run(reset: bool = False) -> None:
                      proxy_mobile="+27820000002", proxy_relationship="Daughter",
                      medical_aid_scheme="Karoo Medical Scheme", medical_aid_number="KM778899",
                      dependant_code="00", chronic_conditions=["Hypertension", "Type 2 diabetes"],
-                     registered_by_staff=True)
+                     registered_by_staff=True, sex="male")
     thabo = patient("Thabo", "Nkosi", date(1985, 11, 20), id_number="8511200000084",
                     mobile_number="+27820000003", contact_channel=ContactChannel.sms)
     maria = patient("Maria", "Fourie", date(1972, 6, 15), id_number="7206150000085",
                     mobile_number="+27820000004", contact_channel=ContactChannel.whatsapp,
                     medical_aid_scheme="Sunrise Health", medical_aid_number="SH555123",
-                    dependant_code="00", chronic_conditions=["Asthma"], allergies=["Aspirin"])
+                    dependant_code="00", chronic_conditions=["Asthma"], allergies=["Aspirin"], sex="female")
     nomsa = patient("Nomsa", "Zulu", date(1999, 1, 30), id_number="9901300000086",
                     mobile_number="+27820000005", contact_channel=ContactChannel.app)
     pieter = patient("Pieter", "Smit", date(1961, 3, 8), id_number="6103080000087",
@@ -198,6 +201,41 @@ def run(reset: bool = False) -> None:
                      vitals={"pulse": 92, "spo2": 95, "resp_rate": 20},
                      rx=[{"medicine": "Budesonide inhaler 200mcg", "dose": "2 puffs twice daily", "instructions": ""}])
     approve(inv, past2)  # outstanding, 40 days old
+
+    # --- blood and radiology results ----------------------------------------
+    def lab(p, panel, taken, values, *, released=None, note="", reviewed=True, provider="Lancet"):
+        rows = []
+        for code, value in values:
+            a = results_catalogue.analyte(code)
+            low, high = results_catalogue.default_range(a, p.sex)
+            rows.append({"code": code, "name": a.name, "value": value, "unit": a.unit, "low": low, "high": high,
+                         "flag": results_catalogue.flag(value, low, high, code)})
+        flags = {r["flag"] for r in rows}
+        finding = "urgent" if flags & {"LL", "HH"} else "abnormal" if flags & {"L", "H"} else "normal"
+        when = _local(taken, 9)
+        db.add(PatientResult(practice_id=pid, patient_id=p.id, kind=ResultKind.lab, taken_on=taken,
+                             provider=provider, panel=panel, values=rows, finding=finding, entered_by=dr1.id,
+                             reviewed_by=dr1.id if reviewed else None, reviewed_at=when if reviewed else None,
+                             released_at=when if released else None, patient_flag=released, patient_note=note,
+                             created_at=when))
+
+    lab(joseph, "Diabetes", today - timedelta(days=95), [("hba1c", 8.1), ("fgluc", 9.2)])
+    lab(joseph, "Diabetes", today - timedelta(days=3), [("hba1c", 7.2), ("fgluc", 7.4)], reviewed=False)
+    lab(joseph, "U&E (kidney function)", today - timedelta(days=3),
+        [("na", 139), ("k", 5.4), ("urea", 8.0), ("creat", 118), ("egfr", 52)], reviewed=False)
+    lab(sarah, "FBC (full blood count)", today - timedelta(days=10),
+        [("hb", 11.2), ("wcc", 6.4), ("plt", 260), ("mcv", 76)], released="no_action", provider="PathCare",
+        note="Your iron is a little low. Please take the iron tablets for 3 months and we'll check again.")
+    db.add(PatientResult(practice_id=pid, patient_id=maria.id, kind=ResultKind.radiology,
+                         taken_on=today - timedelta(days=38), provider="Jacaranda Radiology",
+                         modality="X-ray", body_region="Chest", laterality="Not applicable",
+                         radiologist="Dr P. Botha", finding="normal",
+                         impression="Clear lungs. No sign of infection. Heart size normal.",
+                         report="PA chest radiograph. Lungs clear, no consolidation or effusion. "
+                                "Cardiomediastinal contour normal. Bones intact.",
+                         entered_by=dr2.id, reviewed_by=dr2.id, reviewed_at=_local(today - timedelta(days=37), 9),
+                         released_at=_local(today - timedelta(days=37), 9), patient_flag="normal",
+                         patient_note="Your chest X-ray is clear.", created_at=_local(today - timedelta(days=38), 9)))
     inv.claim_status = "rejected"
 
     past3 = _local(today - timedelta(days=12), 9)

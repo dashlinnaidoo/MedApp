@@ -5,7 +5,13 @@ import { useCallback, useEffect, useState } from "react";
 import Pill from "../Pill";
 import StaffNav from "../StaffNav";
 import { API_URL, TIME_ZONE, api, formatTime, getToken, label, type Appointment, type QueueEntry } from "@/lib/api";
+import { CANCEL_REASONS } from "@/lib/options";
 import { useStaff } from "@/lib/useStaff";
+
+const localDay = (d = new Date()) => d.toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
+const shiftDay = (day: string, n: number) => {
+  const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10);
+};
 
 const NEXT_STEP: Record<string, { label: string; status: string } | undefined> = {
   booked: { label: "Check in", status: "checked_in" },
@@ -17,11 +23,15 @@ export default function ReceptionDashboard() {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [queue, setQueue] = useState<QueueEntry[]>([]);
   const [error, setError] = useState("");
+  const [day, setDay] = useState(localDay());
+  const [cancelling, setCancelling] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState(CANCEL_REASONS[0]);
+  const isToday = day === localDay();
 
   const load = useCallback(async () => {
     try {
       const [a, q] = await Promise.all([
-        api<Appointment[]>("/appointments"),
+        api<Appointment[]>(`/appointments?day=${day}T10:00:00`),
         api<QueueEntry[]>("/appointments/queue"),
       ]);
       setAppointments(a);
@@ -29,7 +39,7 @@ export default function ReceptionDashboard() {
     } catch (err) {
       setError((err as Error).message);
     }
-  }, []);
+  }, [day]);
 
   useEffect(() => {
     const token = getToken();
@@ -42,12 +52,20 @@ export default function ReceptionDashboard() {
     return () => { clearInterval(ping); ws.close(); };
   }, [load, me]);
 
-  async function setStatus(a: Appointment, status: string) {
-    await api(`/appointments/${a.id}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
+  async function setStatus(a: Appointment, status: string, reason?: string) {
+    setError("");
+    try {
+      await api(`/appointments/${a.id}/status`, { method: "PATCH", body: JSON.stringify({ status, reason }) });
+    } catch (e) { setError((e as Error).message); }
+    setCancelling(null);
     load();
   }
 
   const clinician = me?.role === "doctor" || me?.role === "nurse";
+  const [toReview, setToReview] = useState(0);
+  useEffect(() => {
+    if (clinician) api<unknown[]>("/results/unreviewed").then((r) => setToReview(r.length)).catch(() => {});
+  }, [clinician]);
   const count = (s: string) => appointments.filter((a) => a.status === s).length;
 
   return (
@@ -56,12 +74,22 @@ export default function ReceptionDashboard() {
       <main>
         <div className="page-head">
           <div>
-            <h1>Today</h1>
-            <p className="muted">{new Date().toLocaleDateString("en-ZA", { weekday: "long", day: "numeric", month: "long", timeZone: TIME_ZONE })}. Updates live as patients arrive.</p>
+            <h1>{isToday ? "Today" : "Day sheet"}</h1>
+            <p className="muted">{new Date(`${day}T12:00:00`).toLocaleDateString("en-ZA", { weekday: "long", day: "numeric", month: "long" })}. Updates live as patients arrive.</p>
+            <span className="row" style={{ gap: "0.4rem" }}>
+              <button className="secondary small" style={{ flex: "0 0 auto" }} onClick={() => setDay(shiftDay(day, -1))}>‹ Previous day</button>
+              <input type="date" aria-label="Show day" value={day} style={{ flex: "0 0 170px" }} onChange={(e) => e.target.value && setDay(e.target.value)} />
+              <button className="secondary small" style={{ flex: "0 0 auto" }} onClick={() => setDay(shiftDay(day, 1))}>Next day ›</button>
+              {!isToday && <button className="small" style={{ flex: "0 0 auto" }} onClick={() => setDay(localDay())}>Today</button>}
+            </span>
           </div>
           <Link href="/book"><button>Book or add a walk-in</button></Link>
         </div>
         {error && <p className="alert">{error}</p>}
+        {clinician && toReview > 0 && (
+          <p className="notice"><strong>{toReview} result{toReview > 1 ? "s" : ""} to review.</strong>{" "}
+            <Link href="/results">Open results</Link></p>
+        )}
         <div className="flow" aria-label="Patient flow">
           <div><b>{count("booked") + count("confirmed")}</b><span>Still to arrive</span></div>
           <div className="waiting"><b>{count("checked_in")}</b><span>Waiting</span></div>
@@ -96,7 +124,7 @@ export default function ReceptionDashboard() {
 
         <section className="card">
           <h2>Day sheet</h2>
-          {appointments.length === 0 && <p className="muted">No appointments today.</p>}
+          {appointments.length === 0 && <p className="muted">No appointments {isToday ? "today" : "on this day"}.</p>}
           <table>
             <thead><tr><th>Time</th><th>Patient</th><th>Visit</th><th>Check-in code</th><th>Booked via</th><th>Status</th><th /></tr></thead>
             <tbody>
@@ -111,8 +139,20 @@ export default function ReceptionDashboard() {
                     <td className="muted">{label(a.source)}</td>
                     <td><Pill s={a.status} /></td>
                     <td style={{ whiteSpace: "nowrap" }}>
-                      {next && <button className="small" onClick={() => setStatus(a, next.status)}>{next.label}</button>}
-                      {next && <button className="small secondary" style={{ marginLeft: 6 }} onClick={() => setStatus(a, "no_show")}>Didn&apos;t arrive</button>}
+                      {cancelling === a.id ? (
+                        <span className="row" style={{ gap: "0.4rem", flexWrap: "nowrap" }}>
+                          <select aria-label="Why cancel?" value={cancelReason} style={{ minWidth: 190 }} onChange={(e) => setCancelReason(e.target.value)}>
+                            {CANCEL_REASONS.map((r) => <option key={r}>{r}</option>)}
+                          </select>
+                          <button className="small danger" style={{ flex: "0 0 auto" }} onClick={() => setStatus(a, "cancelled", cancelReason)}>Cancel booking</button>
+                          <button className="small secondary" style={{ flex: "0 0 auto" }} onClick={() => setCancelling(null)}>Keep</button>
+                        </span>
+                      ) : (<>
+                        {next && isToday && <button className="small" onClick={() => setStatus(a, next.status)}>{next.label}</button>}
+                        {next && isToday && <button className="small secondary" style={{ marginLeft: 6 }} onClick={() => setStatus(a, "no_show")}>Didn&apos;t arrive</button>}
+                        {next && <Link href={`/book?patient=${a.patient_id}&reschedule=${a.id}&type=${encodeURIComponent(a.consultation_type)}`} style={{ marginLeft: 6 }}>Move</Link>}
+                        {next && <a href="#" className="muted" style={{ marginLeft: 8 }} onClick={(e) => { e.preventDefault(); setCancelling(a.id); setCancelReason(CANCEL_REASONS[0]); }}>Cancel</a>}
+                      </>)}
                       {clinician && ["checked_in", "with_nurse", "with_doctor"].includes(a.status) && (
                         <Link href={`/consult/${a.id}`}><button className="small">Open</button></Link>
                       )}

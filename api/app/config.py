@@ -11,6 +11,11 @@ class Settings(BaseSettings):
     # Staff sessions time out automatically (spec section 9).
     access_token_minutes: int = 30
     cors_origins: str = "http://localhost:3000,http://localhost:8081"
+    # Also allow the website when it's opened from another device on the same
+    # Wi-Fi (http://192.168.x.x:3000 and so on), so phones and tablets work
+    # without editing CORS_ORIGINS each time the computer's address changes.
+    # Turn off in production, where the website has a fixed https address.
+    cors_allow_lan: bool = True
     # "console" prints messages instead of sending them. Swap for a real
     # provider (e.g. Clickatell, BulkSMS) in production.
     sms_provider: str = "console"

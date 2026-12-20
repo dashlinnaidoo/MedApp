@@ -3,10 +3,16 @@
 import { useCallback, useEffect, useState } from "react";
 import Documents from "../Documents";
 import Pill from "../Pill";
+import Choice from "../Choice";
 import {
-  PRACTICE_ID, TIME_ZONE, api, formatDate, formatTime, rands,
-  type Appointment, type Invoice, type Patient, type Practitioner,
+  ApiError, FLAG_TEXT, PRACTICE_ID, TIME_ZONE, api, apiBlob, formatDate, formatTime, rands, rangeText,
+  type Appointment, type Invoice, type Patient, type PortalResult, type Practitioner,
 } from "@/lib/api";
+import { DEPENDANT_CODES, MEDICAL_AID_PLANS, MEDICAL_AID_SCHEMES } from "@/lib/options";
+
+// What patients can pick as the reason for a visit. Reception sees it on the day sheet.
+const PATIENT_VISIT_TYPES = ["General consultation", "Follow-up", "Sick child", "Chronic medication repeat",
+  "Sick note", "Results discussion", "Vaccination"];
 
 /** Patient web portal: the same features as the phone app, for patients who
  *  don't want to install it or who use a family member's computer. */
@@ -19,7 +25,7 @@ function dayKey(d: Date) {
 
 export default function Portal() {
   const [token, setTok] = useState<string | null>(null);
-  const [tab, setTab] = useState<"home" | "book" | "documents" | "details">("home");
+  const [tab, setTab] = useState<"home" | "book" | "results" | "documents" | "details">("home");
 
   useEffect(() => { setTok(sessionStorage.getItem(KEY)); }, []);
   const signOut = () => { sessionStorage.removeItem(KEY); setTok(null); };
@@ -33,12 +39,13 @@ export default function Portal() {
         <a href="#" onClick={(e) => { e.preventDefault(); signOut(); }}>Sign out</a>
       </div>
       <div className="chips" role="tablist" style={{ marginBottom: "1.25rem" }}>
-        {([["home", "My visits"], ["book", "Book a visit"], ["documents", "My documents"], ["details", "My details"]] as const).map(([k, t]) => (
+        {([["home", "My visits"], ["book", "Book a visit"], ["results", "My results"], ["documents", "My documents"], ["details", "My details"]] as const).map(([k, t]) => (
           <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{t}</button>
         ))}
       </div>
       {tab === "home" && <Home token={token} onExpired={signOut} onBook={() => setTab("book")} />}
       {tab === "book" && <Book token={token} onBooked={() => setTab("home")} />}
+      {tab === "results" && <MyResults token={token} />}
       {tab === "documents" && <MyDocuments token={token} />}
       {tab === "details" && <Details token={token} />}
     </main>
@@ -106,7 +113,10 @@ function SignIn({ onToken }: { onToken: (t: string) => void }) {
               onChange={(e) => setCode(e.target.value)} required />
             {error && <p className="error">{error}</p>}
             <p><button type="submit" style={{ width: "100%" }}>Sign in</button></p>
-            <p><a href="#" onClick={(e) => { e.preventDefault(); setSent(false); setCode(""); }}>Use a different number</a></p>
+            <p className="row" style={{ justifyContent: "space-between" }}>
+              <a href="#" style={{ flex: "0 0 auto" }} onClick={(e) => { e.preventDefault(); setCode(""); requestCode(e); }}>Send a new code</a>
+              <a href="#" style={{ flex: "0 0 auto" }} onClick={(e) => { e.preventDefault(); setSent(false); setCode(""); }}>Use a different number</a>
+            </p>
           </form>
         )}
       </section>
@@ -123,13 +133,18 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
     try {
       setAppts(await api<Appointment[]>("/portal/appointments", {}, token));
       setStatement(await api("/portal/statement", {}, token));
-    } catch { onExpired(); }
+    } catch (e) {
+      // Only a rejected sign-in signs you out. A dropped connection just shows a message.
+      if (e instanceof ApiError && e.status === 401) onExpired();
+      else setError("We couldn't load your visits. Check your internet connection and try again.");
+    }
   }, [token, onExpired]);
   useEffect(() => { load(); }, [load]);
 
+  const [confirming, setConfirming] = useState<string | null>(null);
   async function cancel(id: string) {
     setError("");
-    try { await api(`/portal/appointments/${id}/cancel`, { method: "POST" }, token); load(); }
+    try { await api(`/portal/appointments/${id}/cancel`, { method: "POST" }, token); setConfirming(null); load(); }
     catch (err) { setError((err as Error).message); }
   }
 
@@ -143,7 +158,7 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
       {next ? (
         <div className="ticket">
           <p>Next visit: {next.patient_name}</p>
-          <p><strong>{formatDate(next.starts_at)} at {formatTime(next.starts_at)}</strong></p>
+          <p><strong>{formatDate(next.starts_at)} at {formatTime(next.starts_at)}</strong> · {next.consultation_type}</p>
           <div className="code" aria-label="Check-in code">{next.reference}</div>
           <p>Show this code or type it at the check-in kiosk when you arrive.</p>
         </div>
@@ -160,8 +175,13 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
                 <td>{formatDate(a.starts_at)} at {formatTime(a.starts_at)}</td>
                 <td>{a.patient_name}</td>
                 <td><Pill s={a.status} /></td>
-                <td style={{ textAlign: "right" }}>{(a.status === "booked" || a.status === "confirmed") &&
-                  <button className="small secondary" onClick={() => cancel(a.id)}>Cancel</button>}</td>
+                <td style={{ textAlign: "right" }}>{(a.status === "booked" || a.status === "confirmed") && (confirming === a.id ? (
+                  <span className="row" style={{ justifyContent: "flex-end", gap: "0.4rem" }}>
+                    <span style={{ flex: "0 0 auto" }}>Cancel this visit?</span>
+                    <button className="small danger" style={{ flex: "0 0 auto" }} onClick={() => cancel(a.id)}>Yes, cancel</button>
+                    <button className="small secondary" style={{ flex: "0 0 auto" }} onClick={() => setConfirming(null)}>No, keep it</button>
+                  </span>
+                ) : <button className="small secondary" onClick={() => setConfirming(a.id)}>Cancel</button>)}</td>
               </tr>
             ))}
           </tbody></table>
@@ -207,6 +227,9 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
   const days = Array.from({ length: 21 }, (_, i) => dayKey(new Date(Date.now() + i * 86400000)));
   const [day, setDay] = useState(days[1]);
   const [slots, setSlots] = useState<string[] | null>(null);
+  const [visitType, setVisitType] = useState(PATIENT_VISIT_TYPES[0]);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [booked, setBooked] = useState<Appointment | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -225,14 +248,30 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
   async function book(slot: string) {
     setError("");
     try {
-      await api("/portal/appointments?source=patient_web", {
-        method: "POST", body: JSON.stringify({ starts_at: slot, practitioner_id: doctorId, for_patient_id: forId }),
-      }, token);
-      onBooked();
-    } catch (err) { setError((err as Error).message); }
+      setBooked(await api<Appointment>("/portal/appointments?source=patient_web", {
+        method: "POST", body: JSON.stringify({ starts_at: slot, practitioner_id: doctorId, for_patient_id: forId,
+          consultation_type: visitType }),
+      }, token));
+      setPicked(null);
+    } catch (err) { setError((err as Error).message); setPicked(null); }
   }
 
   const people = me ? [me, ...family] : family;
+  const who = people.find((p) => p.id === forId);
+  const doctor = doctors.find((d) => d.id === doctorId);
+
+  if (booked) return (
+    <>
+      <div className="ticket">
+        <p>Booked for {booked.patient_name}{doctor ? ` with ${doctor.full_name}` : ""}</p>
+        <p><strong>{formatDate(booked.starts_at)} at {formatTime(booked.starts_at)}</strong> · {booked.consultation_type}</p>
+        <div className="code" aria-label="Check-in code">{booked.reference}</div>
+        <p>Show this code or type it at the check-in kiosk when you arrive.</p>
+      </div>
+      <p className="row"><button onClick={onBooked}>Done</button>
+        <button className="secondary" onClick={() => setBooked(null)}>Book another visit</button></p>
+    </>
+  );
   const dayLabel = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-ZA", { weekday: "short", day: "numeric", month: "short" });
 
   return (
@@ -245,6 +284,10 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
           </button>
         ))}
       </div>
+      <h3>What is the visit for?</h3>
+      <select aria-label="What is the visit for?" value={visitType} onChange={(e) => setVisitType(e.target.value)}>
+        {PATIENT_VISIT_TYPES.map((t) => <option key={t}>{t}</option>)}
+      </select>
       <h3>Doctor</h3>
       <div className="chips">
         {doctors.map((d) => (
@@ -259,8 +302,19 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
       {slots === null && <p className="muted">Checking open times…</p>}
       {slots?.length === 0 && <p className="muted">No open times on this day. Try another day or doctor.</p>}
       <div className="slots">
-        {slots?.map((s) => <button key={s} className="secondary" onClick={() => book(s)}>{formatTime(s)}</button>)}
+        {slots?.map((s) => <button key={s} className={picked === s ? "" : "secondary"} onClick={() => setPicked(s)}>{formatTime(s)}</button>)}
       </div>
+      {picked && (
+        <div className="notice" style={{ marginTop: "1rem" }}>
+          <p style={{ marginTop: 0 }}>Book <strong>{who?.id === me?.id ? "yourself" : who?.first_name}</strong>
+            {doctor ? <> with <strong>{doctor.full_name}</strong></> : null} on{" "}
+            <strong>{dayLabel(day)} at {formatTime(picked)}</strong> for {visitType.toLowerCase()}?</p>
+          <span className="row" style={{ gap: "0.5rem" }}>
+            <button style={{ flex: "0 0 auto" }} onClick={() => book(picked)}>Yes, book it</button>
+            <button className="secondary" style={{ flex: "0 0 auto" }} onClick={() => setPicked(null)}>Choose another time</button>
+          </span>
+        </div>
+      )}
       {error && <p className="error">{error}</p>}
     </section>
   );
@@ -269,9 +323,16 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
 const FIELDS: [keyof Patient, string, string?][] = [
   ["mobile_number", "Cellphone number", "tel"],
   ["email", "Email", "email"],
+  ["contact_channel", "How should we contact you?"],
   ["medical_aid_scheme", "Medical aid"],
   ["medical_aid_plan", "Plan"],
   ["medical_aid_number", "Membership number"],
+  ["dependant_code", "Dependant code (on your card)"],
+];
+
+const CONTACT = [
+  { value: "sms", label: "SMS" }, { value: "whatsapp", label: "WhatsApp" }, { value: "email", label: "Email" },
+  { value: "app", label: "The MediFlow app" },
 ];
 
 function Details({ token }: { token: string }) {
@@ -303,12 +364,36 @@ function Details({ token }: { token: string }) {
       <h2>{p.first_name} {p.last_name}</h2>
       <p className="muted">Born {formatDate(p.date_of_birth)}. To change your name or date of birth, please ask reception.</p>
       {p.allergies.length > 0 && <p className="alert"><strong>Allergies on file:</strong> {p.allergies.join(", ")}</p>}
-      {FIELDS.map(([k, l, type]) => (
-        <div key={k}>
-          <label htmlFor={k}>{l}</label>
-          <input id={k} type={type ?? "text"} value={form[k] ?? ""} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
-        </div>
-      ))}
+      {FIELDS.map(([k, l, type]) => {
+        const put = (v: string) => setForm({ ...form, [k]: v });
+        const noAid = !form.medical_aid_scheme;
+        return (
+          <div key={k}>
+            <label htmlFor={k}>{l}</label>
+            {k === "medical_aid_scheme" ? (
+              <Choice id={k} value={form[k] ?? ""} onChange={put} options={MEDICAL_AID_SCHEMES} placeholder="None (I pay cash)" />
+            ) : k === "medical_aid_plan" ? (<>
+              <input id={k} list="my-plans" disabled={noAid} value={form[k] ?? ""} onChange={(e) => put(e.target.value)}
+                placeholder={noAid ? "" : "Pick or type your plan"} />
+              <datalist id="my-plans">{(MEDICAL_AID_PLANS[form.medical_aid_scheme ?? ""] ?? []).map((x) => <option key={x} value={x} />)}</datalist>
+            </>) : k === "dependant_code" ? (
+              <select id={k} disabled={noAid} value={form[k] ?? ""} onChange={(e) => put(e.target.value)}>
+                <option value="">Not sure</option>
+                {DEPENDANT_CODES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+              </select>
+            ) : k === "contact_channel" ? (
+              <select id={k} value={form[k] ?? "sms"} onChange={(e) => put(e.target.value)}>
+                {CONTACT.some((c) => c.value === form[k]) ? null : <option value={form[k]}>Keep as it is</option>}
+                {CONTACT.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+              </select>
+            ) : k === "medical_aid_number" ? (
+              <input id={k} disabled={noAid} value={form[k] ?? ""} onChange={(e) => put(e.target.value)} />
+            ) : (
+              <input id={k} type={type ?? "text"} value={form[k] ?? ""} onChange={(e) => put(e.target.value)} />
+            )}
+          </div>
+        );
+      })}
       {error && <p className="error">{error}</p>}
       {msg && <p className="ok">{msg}</p>}
       <p><button type="submit">Save my details</button></p>
@@ -331,6 +416,56 @@ function MyDocuments({ token }: { token: string }) {
         list: "/portal/documents", upload: "/portal/documents",
         file: (d) => `/portal/documents/${d}/file`, remove: (d) => `/portal/documents/${d}/remove`,
       }} />
+    </>
+  );
+}
+
+
+/** Blood and radiology results the doctor has shared, with the doctor's message in plain words. */
+function MyResults({ token }: { token: string }) {
+  const [results, setResults] = useState<PortalResult[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api<PortalResult[]>("/portal/results", {}, token).then(setResults).catch((e) => setError(e.message));
+  }, [token]);
+
+  async function open(id: string) {
+    try {
+      const b = await apiBlob(`/portal/results/${id}/file`, token);
+      window.open(URL.createObjectURL(b), "_blank", "noopener");
+    } catch (e) { setError((e as Error).message); }
+  }
+
+  if (error) return <p className="alert">{error}</p>;
+  if (!results) return <p className="muted">Loading…</p>;
+  const many = new Set(results.map((r) => r.patient_id)).size > 1;
+  return (
+    <>
+      <p className="muted">Your doctor looks at every result first and adds a note before it shows here. If anything
+        worries you, phone the practice.</p>
+      {results.length === 0 && <div className="card"><p className="muted" style={{ margin: 0 }}>No results yet.</p></div>}
+      {results.map((r) => (
+        <section key={r.id} className={`card result f-${r.patient_flag === "normal" ? "normal" : r.patient_flag === "see_doctor" ? "urgent" : "abnormal"}`}>
+          <h2 style={{ marginBottom: "0.25rem" }}>{r.title}{many ? `, ${r.patient_name.split(" ")[0]}` : ""}</h2>
+          <p className="muted">{formatDate(r.taken_on)}{r.provider ? `, ${r.provider}` : ""}</p>
+          <p><strong>{r.patient_flag_label}</strong></p>
+          {r.patient_note && <p>Your doctor says: “{r.patient_note}”</p>}
+          {r.kind === "lab" ? (
+            <table className="lab"><thead><tr><th>Test</th><th>Your result</th><th>Normal range</th></tr></thead><tbody>
+              {r.values.map((v, i) => (
+                <tr key={i}><td>{v.name}</td>
+                  <td className={v.flag ? "flag-bad" : ""}><strong>{v.value}</strong> {v.unit}
+                    {v.flag && <span className="flag">{FLAG_TEXT[v.flag]}</span>}</td>
+                  <td className="muted">{rangeText(v.low, v.high)}</td></tr>
+              ))}
+            </tbody></table>
+          ) : (
+            r.impression && <p><strong>Summary from the radiologist:</strong> {r.impression}</p>
+          )}
+          {r.has_file && <p><button className="secondary small" onClick={() => open(r.id)}>Open or download the report</button></p>}
+          {r.patient_flag === "see_doctor" && <p className="muted">Book a visit from the “Book a visit” tab and choose “Results discussion”.</p>}
+        </section>
+      ))}
     </>
   );
 }

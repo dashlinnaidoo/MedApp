@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from types import SimpleNamespace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -62,6 +63,17 @@ def search_patients(user: Staff, db: DB, q: Annotated[str, Query(min_length=2)])
         .limit(25)
     )
     return list(db.scalars(stmt))
+
+
+@router.get("/duplicates", response_model=list[PatientOut])
+def check_duplicates(user: Staff, db: DB, first_name: str = "", last_name: str = "",
+                     date_of_birth: date | None = None, id_number: str | None = None):
+    """Look for an existing file before registering, so reception doesn't create a second one."""
+    if not id_number and not (first_name and last_name and date_of_birth):
+        return []
+    probe = SimpleNamespace(first_name=first_name, last_name=last_name,
+                            date_of_birth=date_of_birth, id_number=id_number)
+    return find_duplicates(db, user.practice_id, probe)
 
 
 @router.get("/{patient_id}", response_model=PatientOut)

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 
 /*
@@ -77,6 +77,49 @@ export function Field({ label, hint, ...input }: TextInputProps & { label: strin
       <TextInput placeholderTextColor={c.muted} accessibilityLabel={label} {...input}
         style={[s.input, input.multiline && { minHeight: 96, textAlignVertical: "top" }]} />
       {!!hint && <Text style={s.small}>{hint}</Text>}
+    </View>
+  );
+}
+
+type Opt = string | { value: string; label: string };
+
+/**
+ * The phone's version of a dropdown: a row of big tap targets, easy for
+ * thumbs and for people who struggle with tiny pop-up lists. With `other`,
+ * an "Other" chip opens a text box for anything not listed. Tapping the
+ * chosen chip again clears it.
+ */
+export function Pick({ label, options, value, onChange, other }: {
+  label: string; options: Opt[]; value: string; onChange: (v: string) => void; other?: boolean;
+}) {
+  const val = (o: Opt) => (typeof o === "string" ? o : o.value);
+  const known = options.some((o) => val(o) === value);
+  const [typing, setTyping] = useState(!!value && !known);
+  const showOther = !!other && (typing || (!!value && !known));
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={s.label}>{label}</Text>
+      <View style={[s.row, { flexWrap: "wrap", gap: 8 }]} accessibilityRole="radiogroup" accessibilityLabel={label}>
+        {options.map((o) => {
+          const on = val(o) === value && !showOther;
+          return (
+            <Pressable key={val(o)} accessibilityRole="radio" accessibilityState={{ selected: on }}
+              onPress={() => { setTyping(false); onChange(on ? "" : val(o)); }} style={[s.chip, on && s.chipOn]}>
+              <Text style={[s.body, on && { color: "#fff" }]}>{typeof o === "string" ? o : o.label}</Text>
+            </Pressable>
+          );
+        })}
+        {other && (
+          <Pressable accessibilityRole="radio" accessibilityState={{ selected: showOther }}
+            onPress={() => { setTyping(true); if (known) onChange(""); }} style={[s.chip, showOther && s.chipOn]}>
+            <Text style={[s.body, showOther && { color: "#fff" }]}>Other</Text>
+          </Pressable>
+        )}
+      </View>
+      {showOther && (
+        <TextInput accessibilityLabel={`${label}: type it`} placeholder="Type it" placeholderTextColor={c.muted}
+          value={value} onChangeText={onChange} style={s.input} autoFocus />
+      )}
     </View>
   );
 }

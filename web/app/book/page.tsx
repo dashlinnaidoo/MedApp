@@ -5,9 +5,10 @@ import { useEffect, useState } from "react";
 import StaffNav from "../StaffNav";
 import PatientPicker from "../PatientPicker";
 import { TIME_ZONE, api, formatTime, type Appointment, type Patient, type Practitioner } from "@/lib/api";
+import { VISIT_TYPES } from "@/lib/options";
 import { useStaff } from "@/lib/useStaff";
 
-const TYPES = ["General consultation", "Follow-up", "New patient", "Chronic review", "Procedure"];
+const TYPES = [...VISIT_TYPES.slice(0, 2), "New patient", "Chronic review", ...VISIT_TYPES.slice(2)];
 
 function todayLocal() {
   // YYYY-MM-DD in the practice's time zone.
@@ -25,12 +26,18 @@ export default function Book() {
   const [slots, setSlots] = useState<string[]>([]);
   const [done, setDone] = useState<Appointment | null>(null);
   const [error, setError] = useState("");
+  // /book?reschedule=<appointment id> cancels the old booking once the new one is made.
+  const [reschedule, setReschedule] = useState<string | null>(null);
 
   useEffect(() => {
     if (!me) return;
     api<Practitioner[]>("/practitioners").then((d) => { setDoctors(d); if (d[0]) setDoctorId(d[0].id); });
-    const pid = new URLSearchParams(window.location.search).get("patient");
+    const q = new URLSearchParams(window.location.search);
+    const pid = q.get("patient");
     if (pid) api<Patient>(`/patients/${pid}`).then(setPatient).catch(() => {});
+    const t = q.get("type");
+    if (t && TYPES.includes(t)) setType(t);
+    setReschedule(q.get("reschedule"));
   }, [me]);
 
   useEffect(() => {
@@ -46,6 +53,11 @@ export default function Book() {
         body: JSON.stringify({ patient_id: patient!.id, starts_at: startsAt, practitioner_id: doctorId || null,
           consultation_type: type, source: src }),
       });
+      if (reschedule) {
+        await api(`/appointments/${reschedule}/status`, { method: "PATCH",
+          body: JSON.stringify({ status: "cancelled", reason: "Rescheduled" }) }).catch(() => {});
+        setReschedule(null);
+      }
       setDone(appt);
     } catch (err) { setError((err as Error).message); }
   }
@@ -54,7 +66,8 @@ export default function Book() {
     <>
       <StaffNav me={me} />
       <main style={{ maxWidth: 820 }}>
-        <h1>Book an appointment</h1>
+        <h1>{reschedule ? "Move an appointment" : "Book an appointment"}</h1>
+        {reschedule && !done && <p className="notice">Pick the new time. The old booking is cancelled when you do.</p>}
         {done && (
           <div className="card">
             <p className="ok">Booked {done.patient_name} for {new Date(done.starts_at).toLocaleString("en-ZA", { timeZone: TIME_ZONE })}.
@@ -73,6 +86,9 @@ export default function Book() {
             <h2>1. Patient</h2>
             {patient ? (
               <p>{patient.first_name} {patient.last_name}{" "}
+                <span className={`pill ${patient.medical_aid_scheme ? "s-approved" : ""}`}>
+                  {patient.medical_aid_scheme ? `${patient.medical_aid_scheme}${patient.medical_aid_plan ? ` ${patient.medical_aid_plan}` : ""}` : "Cash / private"}
+                </span>{" "}
                 <button className="small secondary" onClick={() => setPatient(null)}>Change</button></p>
             ) : (
               <>

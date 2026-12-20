@@ -2,7 +2,7 @@
 
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, formatDate, type Consultation, type Patient } from "@/lib/api";
+import { api, formatDate, rxLine, type Consultation, type Patient } from "@/lib/api";
 import { useStaff } from "@/lib/useStaff";
 
 type Practice = { name: string; bhf_practice_number: string | null };
@@ -31,6 +31,9 @@ export default function PrintDocuments() {
   if (!c || !p || !practice) return <main>Loading…</main>;
 
   const today = formatDate(c.signed_at ?? c.created_at);
+  // Sick note: from the chosen start date (e.g. booked off since yesterday), else the consult day.
+  const offFrom = c.sick_note_from ? new Date(`${c.sick_note_from}T12:00:00`) : new Date(c.signed_at ?? c.created_at);
+  const offTo = new Date(offFrom.getTime() + Math.max((c.sick_note_days ?? 1) - 1, 0) * 86400000);
   const header = (
     <div style={{ borderBottom: "2px solid var(--brand)", marginBottom: "1.5rem" }}>
       <h2 style={{ margin: 0 }}>{practice.name}</h2>
@@ -76,7 +79,11 @@ export default function PrintDocuments() {
             <p><strong>Patient:</strong> {p.first_name} {p.last_name}, ID {p.id_number ?? "not captured"}, born {formatDate(p.date_of_birth)}</p>
             {p.allergies.length > 0 && <p><strong>Allergies:</strong> {p.allergies.join(", ")}</p>}
             <ol>
-              {c.prescriptions.map((r, i) => <li key={i}><strong>{r.medicine}</strong> — {r.dose} {r.instructions}</li>)}
+              {c.prescriptions.map((r, i) => (
+                <li key={i}><strong>{r.medicine}</strong>{rxLine({ ...r, medicine: "" }) ? ` — ${rxLine({ ...r, medicine: "" })}` : ""}
+                  {r.quantity ? `. Quantity: ${r.quantity}` : ""}{r.repeats ? `. Repeats: ${r.repeats}` : ""}
+                  {r.instructions ? `. ${r.instructions}` : ""}</li>
+              ))}
             </ol>
             {sig}
           </>
@@ -87,7 +94,8 @@ export default function PrintDocuments() {
             <p>This is to certify that I examined <strong>{p.first_name} {p.last_name}</strong>
               {p.id_number ? ` (ID ${p.id_number})` : ""} on {today}.</p>
             <p>In my opinion they are unfit for work for <strong>{c.sick_note_days} day{c.sick_note_days > 1 ? "s" : ""}</strong>
-              {" "}from {today}.</p>
+              {" "}from {formatDate(offFrom.toISOString())}
+              {(c.sick_note_days ?? 0) > 1 ? ` to ${formatDate(offTo.toISOString())}` : ""}, both days included.</p>
             <p className="muted">The diagnosis is not shown, to protect the patient&apos;s privacy, unless they ask for it.</p>
             {sig}
           </>

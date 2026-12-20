@@ -22,7 +22,7 @@ export default function RoleChoice({ onChoose }: { onChoose: (m: Mode) => void }
       <Choice title="I'm a patient" onPress={() => onChoose("patient")}
         text="Book and change appointments, check in, and see your account and your family's." />
       <Choice title="I work at the practice" onPress={() => onChoose("doctor")}
-        text="Doctors and nurses: today's patients, the waiting room and consultation notes." />
+        text="Doctors, nurses, reception and managers: today's patients, the waiting room, results and notes." />
     </View>
   );
 }

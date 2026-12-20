@@ -94,7 +94,8 @@ def set_status(appointment_id: str, body: StatusIn, user: Staff, db: DB):
         appt.checked_in_at = datetime.now(timezone.utc)
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="status",
                  entity="appointment", entity_id=appt.id,
-                 detail={"from": old.value, "to": body.status.value})
+                 detail={"from": old.value, "to": body.status.value,
+                         **({"reason": body.reason} if body.reason else {})})
     db.commit()
     hub.notify(user.practice_id, {"type": "queue.changed", "id": appt.id,
                                   "status": appt.status.value})
