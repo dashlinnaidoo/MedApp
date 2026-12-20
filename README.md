@@ -150,7 +150,7 @@ is in [docs/DEMO_LOGINS.md](docs/DEMO_LOGINS.md). Every staff account uses the p
 Patients sign in with a cellphone number on the phone app or at http://localhost:3000/portal.
 In development the 6-digit code is shown on screen (and as a phone notification), so no SMS is needed:
 `082 000 0001` Sarah Naidoo (also books for her daughter Lily), `082 000 0003` Thabo Nkosi,
-`082 000 0004` Maria Fourie, `082 000 0005` Nomsa Zulu.
+`082 000 0004` Maria Fourie, `082 000 0005` Nomsa Zulu, `082 000 0006` Joseph Mahlangu.
 
 **Window 3: the patient app.** See [docs/TESTING_ON_A_PHONE.md](docs/TESTING_ON_A_PHONE.md).
 

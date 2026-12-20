@@ -26,11 +26,11 @@ In development no SMS is sent: the code appears on screen and as a notification 
 | 082 000 0003 | Thabo Nkosi | Prefers SMS, in the waiting room today |
 | 082 000 0004 | Maria Fourie | Asthma, seen and paid today |
 | 082 000 0005 | Nomsa Zulu | Seen today, missed a visit earlier this week |
+| 082 000 0006 | Joseph Mahlangu | Seeing the doctor today (vitals done). Messages go to his daughter Grace |
 
-## Patients without a phone
+## Patients without their own sign-in
 
 | Patient | How they get care |
 |---|---|
 | Pieter Smit | Checks in at the kiosk with ID `6103080000087` and birth date `1961-03-08`, or with the check-in code on today's day sheet. |
-| Joseph Mahlangu | Messages go to his daughter Grace (family member contact). |
 | Lily Naidoo | A child on her mother Sarah's account. |

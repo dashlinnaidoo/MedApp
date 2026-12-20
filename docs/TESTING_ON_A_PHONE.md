@@ -45,7 +45,7 @@ A QR code appears in the terminal.
 5. Tap *Book*, choose *Lily* (Sarah's daughter) or yourself, a doctor, a day and a time. It appears
    in the practice web app at http://localhost:3000/reception straight away.
 6. Try *Cancel* on a visit, *My details* to change your medical aid, and the account balance.
-   Other patients: `082 000 0003` Thabo, `082 000 0004` Maria, `082 000 0005` Nomsa.
+   Other patients: `082 000 0003` Thabo, `082 000 0004` Maria, `082 000 0005` Nomsa, `082 000 0006` Joseph.
 
 **As a doctor or nurse**
 1. Sign in with `doctor@demo.test` (Dr Priya Patel), `doctor2@demo.test` (Dr Sipho Dlamini) or

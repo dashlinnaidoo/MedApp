@@ -137,8 +137,9 @@ def run(reset: bool = False) -> None:
                    contact_channel=ContactChannel.proxy, proxy_name="Sarah Naidoo",
                    proxy_mobile="+27820000001", proxy_relationship="Mother",
                    medical_aid_scheme="Sunrise Health", medical_aid_number="SH100200", dependant_code="02")
+    # Joseph signs in to the patient app with his own number; messages still go to his daughter Grace.
     joseph = patient("Joseph", "Mahlangu", date(1948, 9, 2), id_number="4809020000083",
-                     contact_channel=ContactChannel.proxy, proxy_name="Grace Mahlangu",
+                     mobile_number="+27820000006", contact_channel=ContactChannel.proxy, proxy_name="Grace Mahlangu",
                      proxy_mobile="+27820000002", proxy_relationship="Daughter",
                      medical_aid_scheme="Karoo Medical Scheme", medical_aid_number="KM778899",
                      dependant_code="00", chronic_conditions=["Hypertension", "Type 2 diabetes"],
@@ -310,6 +311,7 @@ def run(reset: bool = False) -> None:
     print("  082 000 0003  Thabo Nkosi")
     print("  082 000 0004  Maria Fourie")
     print("  082 000 0005  Nomsa Zulu")
+    print("  082 000 0006  Joseph Mahlangu (seeing the doctor today)")
     print("Kiosk check-in without a phone: Pieter Smit, ID 6103080000087, born 1961-03-08")
 
 

@@ -1,0 +1,22 @@
+"""The demo data follows the practice's own rules."""
+
+import os
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+
+def test_demo_data(tmp_path: Path):
+    db = tmp_path / "demo.db"
+    env = {**os.environ, "DATABASE_URL": f"sqlite:///{db}"}
+    subprocess.run([sys.executable, "-m", "app.seed"], cwd=Path(__file__).parents[1], env=env, check=True,
+                   capture_output=True)
+    con = sqlite3.connect(db)
+    # A doctor sees one patient at a time.
+    busy = con.execute("SELECT practitioner_id, COUNT(*) FROM appointments WHERE status = 'with_doctor' "
+                       "GROUP BY practitioner_id HAVING COUNT(*) > 1").fetchall()
+    assert busy == []
+    # Joseph Mahlangu can sign in to the patient app with his own number.
+    row = con.execute("SELECT mobile_number FROM patients WHERE first_name = 'Joseph'").fetchone()
+    assert row == ("+27820000006",)
