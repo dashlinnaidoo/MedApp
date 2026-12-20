@@ -358,6 +358,9 @@ export default function ConsultationScreen() {
             <><label>Reason for amending this signed record (required)</label>
               <input value={reason} onChange={(e) => setReason(e.target.value)} /></>
           )}
+          {/* Repeated by the buttons, so a problem is seen without scrolling back up. */}
+          {error && <p className="alert" role="alert">{error}</p>}
+          {msg && <p className="ok" role="status">{msg}</p>}
           <p className="row">
             {(!signed || isDoctor) && <button onClick={save} disabled={signed && !reason}>
               {signed ? "Save amendment" : "Save"}</button>}

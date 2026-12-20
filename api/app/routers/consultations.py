@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import audit, icd10
-from ..billing import draft_from_consultation
+from ..billing import account_holder, draft_from_consultation
 from ..db import get_db
 from ..models import (
     Appointment,
@@ -180,8 +180,13 @@ def sign(cid: str, user: Doctor, db: DB):
     c = _get(db, user.practice_id, cid)
     if c.status == ConsultationStatus.signed:
         raise HTTPException(409, "Already signed")
-    if not c.diagnoses:
-        raise HTTPException(422, "Add at least one diagnosis (ICD-10) before signing")
+    patient = db.get(Patient, c.patient_id)
+    member = patient.medical_aid_number or (account_holder(db, patient).medical_aid_number)
+    claiming = c.bill_to == "medical_aid" or (c.bill_to is None and bool(member))
+    if not c.diagnoses and claiming:
+        # Every medical aid claim needs an ICD-10 code; private visits don't.
+        raise HTTPException(422, "Add a diagnosis (ICD-10) before signing: the medical aid needs one to pay. "
+                                 "Or set Bill to \"Patient pays\" or \"No charge\".")
     c.status = ConsultationStatus.signed
     c.signed_at = datetime.now(timezone.utc)
     c.signed_by = user.id
@@ -194,7 +199,6 @@ def sign(cid: str, user: Doctor, db: DB):
         appt.status = AppointmentStatus.completed
     # The message only says the summary is ready; the details are in the app or
     # portal, behind the patient's sign-in (spec 4.7).
-    patient = db.get(Patient, c.patient_id)
     notify_patient(db, patient, "Your visit summary",
                    f"Your visit summary from {user.full_name} is ready in the MediFlow app "
                    "or on the patient website.", {"type": "visit_summary", "consultation_id": c.id})

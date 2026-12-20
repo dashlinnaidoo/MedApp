@@ -23,3 +23,13 @@ def test_other_forms_get_plain_messages_too(client, db_session, practice):
                                                           "date_of_birth": "not a date"})
     assert r.status_code == 422 and isinstance(r.json()["detail"], str)
     assert "First name" in r.json()["detail"] and "Date of birth" in r.json()["detail"]
+
+
+def test_signing_needs_a_diagnosis_only_when_claiming_from_medical_aid(client, db_session, practice):
+    h = setup_team(client, db_session, practice)
+    _, appt = booked_patient(client, h)  # this patient has medical aid
+    c = client.post("/consultations", json={"appointment_id": appt["id"]}, headers=h["doc"]).json()
+    r = client.post(f"/consultations/{c['id']}/sign", headers=h["doc"])
+    assert r.status_code == 422 and "ICD-10" in r.json()["detail"] and "Patient pays" in r.json()["detail"]
+    client.patch(f"/consultations/{c['id']}", json={"bill_to": "private"}, headers=h["doc"])
+    assert client.post(f"/consultations/{c['id']}/sign", headers=h["doc"]).status_code == 200
