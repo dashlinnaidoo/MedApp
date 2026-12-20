@@ -223,6 +223,9 @@ export default function ReceptionDashboard() {
                         {next && <Link href={`/book?patient=${a.patient_id}&reschedule=${a.id}&type=${encodeURIComponent(a.consultation_type)}`} style={{ marginLeft: 6 }}>Move</Link>}
                         {next && <a href="#" className="muted" style={{ marginLeft: 8 }} onClick={(e) => { e.preventDefault(); setCancelling(a.id); setCancelReason(CANCEL_REASONS[0]); }}>Cancel</a>}
                       </>)}
+                      {a.status === "with_doctor" && isToday && (
+                        <button className="small secondary" style={{ marginRight: 6 }} onClick={() => setStatus(a, "checked_in")}>Back to waiting room</button>
+                      )}
                       {clinician && ["checked_in", "with_nurse", "ready_for_doctor", "with_doctor"].includes(a.status) && (
                         <Link href={`/consult/${a.id}`}><button className="small">Open</button></Link>
                       )}

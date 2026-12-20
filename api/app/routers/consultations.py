@@ -22,6 +22,7 @@ from ..notifications import notify_patient
 from ..realtime import hub
 from ..schemas import ConsultationOut, ConsultationStart, ConsultationUpdate, VersionOut
 from ..security import CLINICAL, require_roles
+from ..services import ensure_doctor_free
 from .patients import get_patient
 
 router = APIRouter(tags=["consultations"])
@@ -78,12 +79,14 @@ def search_icd10(q: Annotated[str, Query(min_length=1)], user: Clinician):
     return icd10.search(q)
 
 
-def _advance(appt: Appointment, user: StaffUser) -> None:
+def _advance(db: Session, appt: Appointment, user: StaffUser) -> None:
     """Opening the consultation moves the patient along: to the nurse, or to the doctor."""
     before = (AppointmentStatus.checked_in, AppointmentStatus.booked, AppointmentStatus.confirmed)
     if user.role == Role.doctor and appt.status in (*before, AppointmentStatus.with_nurse,
                                                     AppointmentStatus.ready_for_doctor):
+        ensure_doctor_free(db, user.id, appt)
         appt.status = AppointmentStatus.with_doctor
+        appt.practitioner_id = user.id
     elif user.role != Role.doctor and appt.status in before:
         appt.status = AppointmentStatus.with_nurse
 
@@ -99,7 +102,7 @@ def start(body: ConsultationStart, user: Clinician, db: DB):
         if existing:
             # The nurse usually opens it first for the vitals; the doctor carries on in it.
             old = appt.status
-            _advance(appt, user)
+            _advance(db, appt, user)
             if user.role == Role.doctor and existing.practitioner_id is None:
                 existing.practitioner_id = user.id
             db.commit()
@@ -118,7 +121,7 @@ def start(body: ConsultationStart, user: Clinician, db: DB):
                      (appt.practitioner_id if appt else None))
     db.add(c)
     if appt:
-        _advance(appt, user)
+        _advance(db, appt, user)
     db.flush()
     db.add(ConsultationVersion(consultation_id=c.id, version=1, snapshot=_snapshot(c),
                                edited_by=user.id))

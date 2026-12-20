@@ -59,6 +59,23 @@ def estimate_wait(queue: list[Appointment], appt: Appointment) -> int:
     return ahead
 
 
+def ensure_doctor_free(db: Session, doctor_id: str | None, appt: Appointment) -> None:
+    """A doctor sees one patient at a time: refuse to put a second patient in
+    with them until the first visit is signed (or sent back to the waiting room)."""
+    if not doctor_id:
+        return
+    busy = db.scalars(select(Appointment).where(
+        Appointment.practitioner_id == doctor_id,
+        Appointment.status == AppointmentStatus.with_doctor,
+        Appointment.id != appt.id,
+    )).first()
+    if busy is not None:
+        from fastapi import HTTPException
+
+        raise HTTPException(409, f"{busy.patient_name} is still with this doctor. Sign and finish that "
+                                 "consultation first, or send them back to the waiting room.")
+
+
 def local_when(dt: datetime) -> str:
     """Human-friendly appointment time in the practice's time zone."""
     tz = ZoneInfo(get_settings().practice_timezone)

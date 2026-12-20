@@ -21,7 +21,14 @@ from ..notifications import notify_patient, send_to_patient
 from ..realtime import hub
 from ..schemas import AppointmentIn, AppointmentOut, CallIn, QueueEntry, StatusIn
 from ..security import CLINICAL, FRONT_DESK, require_roles
-from ..services import day_bounds, estimate_wait, local_when, new_reference, waiting_queue
+from ..services import (
+    day_bounds,
+    ensure_doctor_free,
+    estimate_wait,
+    local_when,
+    new_reference,
+    waiting_queue,
+)
 from .patients import get_patient
 
 router = APIRouter(prefix="/appointments", tags=["appointments"])
@@ -100,6 +107,8 @@ def set_status(appointment_id: str, body: StatusIn, user: Staff, db: DB):
     if appt is None or appt.practice_id != user.practice_id:
         raise HTTPException(404, "Appointment not found")
     old = appt.status
+    if body.status == AppointmentStatus.with_doctor and old != AppointmentStatus.with_doctor:
+        ensure_doctor_free(db, appt.practitioner_id, appt)
     appt.status = body.status
     if body.status == AppointmentStatus.checked_in and appt.checked_in_at is None:
         appt.checked_in_at = datetime.now(timezone.utc)
@@ -144,11 +153,14 @@ def call_patient(appointment_id: str, body: CallIn, user: Clinician, db: DB):
     to = "doctor" if user.role == Role.doctor else "nurse"
     if appt.status not in CALLABLE[to]:
         raise HTTPException(409, "This patient isn't waiting to be called")
+    if to == "doctor":
+        ensure_doctor_free(db, user.id, appt)
     room = (body.room or "").strip()[:50] or ("the consulting room" if to == "doctor" else "the nurse's room")
     appt.status = AppointmentStatus.with_doctor if to == "doctor" else AppointmentStatus.with_nurse
     appt.called_at = datetime.now(timezone.utc)
     appt.called_to, appt.called_by_name, appt.called_room = to, user.full_name, room
-    if to == "doctor" and appt.practitioner_id is None:
+    if to == "doctor":
+        # Whoever calls the patient in is the doctor seeing them.
         appt.practitioner_id = user.id
     who = user.full_name if to == "doctor" else f"{user.full_name} (nurse)"
     notify_patient(db, appt.patient, "It's your turn",

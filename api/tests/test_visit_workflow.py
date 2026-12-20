@@ -7,9 +7,9 @@ import base64
 from datetime import datetime, timedelta, timezone
 
 from app.jobs import send_reminders
-from app.models import Appointment, OutboundMessage
+from app.models import Appointment, OutboundMessage, Role, StaffUser
 
-from .conftest import patient_token
+from .conftest import login, make_staff, patient_token
 from .test_clinical_billing import setup_team, soon
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
@@ -143,3 +143,51 @@ def test_calendar_link_and_week_and_day_reminders(client, db_session, practice, 
     bodies = messages(db_session, me["id"])
     assert "next week" in bodies[0] and "tomorrow" in bodies[1]
     assert all("/calendar/" in b for b in bodies)
+
+
+
+def _walk_in(client, h, mobile, **extra):
+    body = {"first_name": "P", "last_name": mobile, "date_of_birth": "1980-01-01", "mobile_number": mobile}
+    pid = client.post("/patients", json=body, headers=h["desk"]).json()["patient"]["id"]
+    return client.post("/appointments", json={"patient_id": pid, "starts_at": soon(1), **extra},
+                       headers=h["desk"]).json()["id"]
+
+
+def test_a_doctor_sees_one_patient_at_a_time(client, db_session, practice):
+    h = setup_team(client, db_session, practice)
+    make_staff(db_session, practice, "doc2@a.test", Role.doctor)
+    h["doc2"] = login(client, "doc2@a.test")
+    first = _walk_in(client, h, "0831110001", source="walk_in")
+    second = _walk_in(client, h, "0831110002", source="walk_in")
+
+    r = client.post(f"/appointments/{first}/call", json={}, headers=h["doc"])
+    assert r.json()["status"] == "with_doctor"
+    # The same doctor can't call in, or open a consultation for, a second patient.
+    r = client.post(f"/appointments/{second}/call", json={}, headers=h["doc"])
+    assert r.status_code == 409 and "P 0831110001" in r.json()["detail"]
+    assert client.post("/consultations", json={"appointment_id": second}, headers=h["doc"]).status_code == 409
+    # Another doctor can see the second patient.
+    r = client.post(f"/appointments/{second}/call", json={}, headers=h["doc2"])
+    assert r.json()["status"] == "with_doctor"
+
+    # Once the first visit is signed, the doctor is free again.
+    c = client.post("/consultations", json={"appointment_id": first}, headers=h["doc"]).json()
+    client.patch(f"/consultations/{c['id']}", json={"diagnoses": [{"code": "J06.9"}]}, headers=h["doc"])
+    assert client.post(f"/consultations/{c['id']}/sign", headers=h["doc"]).status_code == 200
+    third = _walk_in(client, h, "0831110003", source="walk_in")
+    assert client.post(f"/appointments/{third}/call", json={}, headers=h["doc"]).status_code == 200
+
+
+def test_reception_cannot_put_two_patients_in_with_one_doctor(client, db_session, practice):
+    h = setup_team(client, db_session, practice)
+    doc = db_session.query(StaffUser).filter_by(email="doc@a.test").one()
+    a = _walk_in(client, h, "0832220001", practitioner_id=doc.id)
+    b = _walk_in(client, h, "0832220002", practitioner_id=doc.id)
+    ok = client.patch(f"/appointments/{a}/status", json={"status": "with_doctor"}, headers=h["desk"])
+    assert ok.status_code == 200
+    r = client.patch(f"/appointments/{b}/status", json={"status": "with_doctor"}, headers=h["desk"])
+    assert r.status_code == 409
+    # Sending the first patient back to the waiting room frees the doctor.
+    client.patch(f"/appointments/{a}/status", json={"status": "checked_in"}, headers=h["desk"])
+    assert client.patch(f"/appointments/{b}/status", json={"status": "with_doctor"},
+                        headers=h["desk"]).status_code == 200
