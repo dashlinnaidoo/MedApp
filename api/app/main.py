@@ -2,10 +2,12 @@ from contextlib import asynccontextmanager
 
 import jwt
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
 from .db import engine, prepare_sqlite
+from .errors import validation_handler
 from .realtime import hub
 from .routers import (
     appointments,
@@ -42,6 +44,8 @@ app = FastAPI(
     version="0.1.0",
     description="Practice management API: patients, appointments, queue and patient portal.",
 )
+
+app.add_exception_handler(RequestValidationError, validation_handler)
 
 app.add_middleware(
     CORSMiddleware,

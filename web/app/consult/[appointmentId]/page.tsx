@@ -16,11 +16,23 @@ import { useStaff } from "@/lib/useStaff";
 type Code = { code: string; description: string };
 type Tariff = { code: string; description: string; amount_cents: number };
 
-const VITALS: [string, string][] = [
-  ["bp_systolic", "BP systolic"], ["bp_diastolic", "BP diastolic"], ["pulse", "Pulse"],
-  ["temperature_c", "Temp °C"], ["resp_rate", "Resp. rate"], ["spo2", "SpO₂ %"],
-  ["weight_kg", "Weight kg"], ["height_cm", "Height cm"], ["glucose_mmol", "Glucose mmol/L"],
+// Label, and the lowest and highest value the record accepts (same limits as the server).
+const VITALS: [string, string, number, number][] = [
+  ["bp_systolic", "BP systolic", 40, 300], ["bp_diastolic", "BP diastolic", 20, 200], ["pulse", "Pulse", 20, 250],
+  ["temperature_c", "Temp °C", 30, 45], ["resp_rate", "Resp. rate", 4, 80], ["spo2", "SpO₂ %", 50, 100],
+  ["weight_kg", "Weight kg", 0.3, 400], ["height_cm", "Height cm", 20, 250], ["glucose_mmol", "Glucose mmol/L", 0.5, 50],
 ];
+
+/** Which vitals are outside what the record accepts, with a message for each. */
+function vitalsProblems(v: Record<string, number | null>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, label, lo, hi] of VITALS) {
+    const x = v[k];
+    if (x == null || Number.isNaN(x)) continue;
+    if (x < lo || x > hi) out[k] = `${label.replace(/ (°C|%|kg|cm|mmol\/L)$/, "")} must be between ${lo} and ${hi}.`;
+  }
+  return out;
+}
 
 // Medicines that belong to an allergy group, for a warning while prescribing.
 const ALLERGY_GROUPS: [RegExp, RegExp][] = [
@@ -88,6 +100,11 @@ export default function ConsultationScreen() {
 
   async function save(): Promise<boolean> {
     setError(""); setMsg("");
+    const bad = vitalsProblems(draft!.vitals);
+    if (Object.keys(bad).length) {
+      setError(`Please check the vitals: ${Object.values(bad).join(" ")}`);
+      return false;
+    }
     const fields = isDoctor
       ? ["vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan", "prescriptions",
          "follow_up", "sick_note_days", "sick_note_from", "sick_note_fitness", "sick_note_show_diagnosis",
@@ -179,12 +196,18 @@ export default function ConsultationScreen() {
         <section className="card">
           <h2>{isDoctor && Object.keys(c.vitals).length > 0 ? "Vitals (taken by the nurse)" : "Vitals"}</h2>
           <div className="row">
-            {VITALS.map(([k, l]) => (
-              <div key={k}><label>{l}</label>
-                <input type="number" step="any" value={draft.vitals[k] ?? ""}
-                  onChange={(e) => set("vitals", { ...draft.vitals, [k]: e.target.value === "" ? null : Number(e.target.value) })} />
-              </div>
-            ))}
+            {VITALS.map(([k, l, lo, hi]) => {
+              const problem = vitalsProblems(draft.vitals)[k];
+              return (
+                <div key={k}><label htmlFor={`v-${k}`}>{l}</label>
+                  <input id={`v-${k}`} type="number" step="any" min={lo} max={hi} value={draft.vitals[k] ?? ""}
+                    aria-invalid={!!problem} aria-describedby={problem ? `v-${k}-err` : undefined}
+                    style={problem ? { borderColor: "var(--alert)" } : undefined}
+                    onChange={(e) => set("vitals", { ...draft.vitals, [k]: e.target.value === "" ? null : Number(e.target.value) })} />
+                  {problem && <p id={`v-${k}-err`} className="error" style={{ margin: "0.25rem 0 0" }}>{problem}</p>}
+                </div>
+              );
+            })}
           </div>
           <VitalsHints v={draft.vitals} />
           <label>Symptoms / reason for visit</label>

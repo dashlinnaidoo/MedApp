@@ -27,11 +27,20 @@ const isoDaysAgo = (n: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-const VITALS: [string, string][] = [
-  ["bp_systolic", "BP systolic"], ["bp_diastolic", "BP diastolic"], ["pulse", "Pulse"],
-  ["temperature_c", "Temp °C"], ["spo2", "Oxygen %"], ["resp_rate", "Breaths/min"],
-  ["weight_kg", "Weight kg"], ["glucose_mmol", "Glucose mmol/L"],
+// Label, and the lowest and highest value the record accepts (same limits as the server).
+const VITALS: [string, string, number, number][] = [
+  ["bp_systolic", "BP systolic", 40, 300], ["bp_diastolic", "BP diastolic", 20, 200], ["pulse", "Pulse", 20, 250],
+  ["temperature_c", "Temp °C", 30, 45], ["spo2", "Oxygen %", 50, 100], ["resp_rate", "Breaths/min", 4, 80],
+  ["weight_kg", "Weight kg", 0.3, 400], ["glucose_mmol", "Glucose mmol/L", 0.5, 50],
 ];
+
+function vitalProblem(k: string, text: string | undefined): string | null {
+  const row = VITALS.find((v) => v[0] === k);
+  if (!row || !text || !text.trim()) return null;
+  const x = Number(text.replace(",", "."));
+  if (Number.isNaN(x)) return "Type a number.";
+  return x < row[2] || x > row[3] ? `Must be between ${row[2]} and ${row[3]}.` : null;
+}
 const DOCTOR_FIELDS = ["vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan",
   "prescriptions", "follow_up", "sick_note_days", "sick_note_from", "notes", "patient_summary", "bill_to",
   "billing_note", "procedures_note"] as const;
@@ -77,6 +86,8 @@ export default function Consultation({ token, appointment, role, onBack }: {
 
   async function save(): Promise<boolean> {
     setError(""); setMsg("");
+    const bad = VITALS.filter(([k]) => vitalProblem(k, vitalsText[k])).map(([, label]) => label);
+    if (bad.length) { setError(`Please check ${bad.join(", ")}: the value is outside the normal limits.`); return false; }
     const vitals = Object.fromEntries(Object.entries(vitalsText)
       .filter(([, v]) => v.trim() !== "" && !Number.isNaN(Number(v.replace(",", "."))))
       .map(([k, v]) => [k, Number(v.replace(",", "."))]));
@@ -134,12 +145,16 @@ export default function Consultation({ token, appointment, role, onBack }: {
 
       <Section title={isDoctor && Object.keys(saved.vitals).length ? "Vitals (taken by the nurse)" : "Vitals"}>
         <View style={[s.row, { flexWrap: "wrap" }]}>
-          {VITALS.map(([k, label]) => (
-            <View key={k} style={{ width: "47%" }}>
-              <Field label={label} keyboardType="decimal-pad" value={vitalsText[k] ?? ""}
-                onChangeText={(v) => setVitalsText({ ...vitalsText, [k]: v })} />
-            </View>
-          ))}
+          {VITALS.map(([k, label]) => {
+            const problem = vitalProblem(k, vitalsText[k]);
+            return (
+              <View key={k} style={{ width: "47%", gap: 4 }}>
+                <Field label={label} keyboardType="decimal-pad" value={vitalsText[k] ?? ""}
+                  onChangeText={(v) => setVitalsText({ ...vitalsText, [k]: v })} />
+                {!!problem && <Text style={[s.error, { fontSize: 15 }]}>{problem}</Text>}
+              </View>
+            );
+          })}
         </View>
       </Section>
       <Field label="Symptoms and reason for visit" multiline value={d.symptoms} onChangeText={(v) => set("symptoms", v)} />
