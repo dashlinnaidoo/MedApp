@@ -32,8 +32,13 @@ Phase 2 adds.
 - Printable consultation summary, prescription and medical certificate
 
 **Scanned documents** (practice web app, phone app and patient portal)
-- Scan medical aid cards (front and back), prescriptions (e.g. from a specialist) and sick notes
-  with a tablet or phone camera, or upload a photo or PDF from a desktop scanner
+- Scan prescriptions (e.g. from a specialist) and sick notes with a tablet or phone camera, or
+  upload a photo or PDF from a desktop scanner
+- Scan a medical aid card from "Update my details" (patients) or "Edit details" (staff): the scheme,
+  plan, member number and dependant code fill in for a person to check before saving. Reading the
+  card uses Claude and needs `ANTHROPIC_API_KEY` in `api/.env`; without it the photo is still saved
+  and the details are typed. The card photo is sent to Anthropic, so mention this in the practice's
+  privacy notice, or set `CARD_READER=off`
 - Sick notes record the days off work, so reception can print or download a copy whenever the
   patient or their employer asks, and patients can send it to their employer from the phone app
 - Reception can scan a prescription but only doctors and nurses open it; billing staff see only

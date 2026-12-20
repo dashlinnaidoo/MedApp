@@ -63,6 +63,9 @@ export type DocumentPaths = {
   remove: (id: string) => string;
 };
 
+// Medical aid cards are scanned from the details form, where the card fills in the fields.
+const SCAN_HERE: ScanKind[] = ["prescription", "sick_note"];
+
 export default function Documents({ paths, token, people, canScan = true, staff = false, title = "Scanned documents" }: {
   paths: DocumentPaths;
   token?: string | null;
@@ -91,7 +94,7 @@ export default function Documents({ paths, token, people, canScan = true, staff 
         <h2>{title}</h2>
         {canScan && !scanKind && (
           <span className="row" style={{ flex: "0 0 auto" }}>
-            {KINDS.map((k) => (
+            {SCAN_HERE.map((k) => (
               <button key={k} className="secondary small" style={{ flex: "0 0 auto" }} onClick={() => setScanKind(k)}>
                 Scan {KIND[k].label.toLowerCase()}
               </button>
@@ -181,7 +184,7 @@ function ScanBox({ kind: initialKind, people, token, uploadPath, onDone }: {
   return (
     <div className="scan-box">
       <div className="chips">
-        {KINDS.map((k) => (
+        {SCAN_HERE.map((k) => (
           <button key={k} type="button" aria-pressed={k === kind} onClick={() => setKind(k)}>{KIND[k].label}</button>
         ))}
       </div>
@@ -313,6 +316,59 @@ function DocTile({ doc, token, filePath, owner, removable, needsReason, onRemove
           </span>
         </form>
       )}
+    </div>
+  );
+}
+
+export type CardDetails = {
+  medical_aid_scheme: string | null; medical_aid_plan: string | null; medical_aid_number: string | null;
+  dependant_code: string | null; member_name: string | null;
+};
+
+/**
+ * "Scan medical aid card" on a details form. Saves the photo to the patient's
+ * documents and reads the scheme, plan, member number and dependant code off
+ * it. `onRead` fills the form; nothing is saved until the person presses Save.
+ */
+export function CardScan({ path, token, onRead }: {
+  path: string; token?: string | null; onRead: (d: CardDetails) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+
+  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setBusy(true); setMessage(null);
+    try {
+      const data = await prepare(file);
+      const out = await api<{ details: CardDetails | null; message: string }>(path, {
+        method: "POST", body: JSON.stringify({ data_base64: data, side: "Front" }),
+      }, token ?? undefined);
+      setMessage({ text: out.message, ok: !!out.details });
+      if (out.details) onRead(out.details);
+    } catch (err) { setMessage({ text: (err as Error).message, ok: false }); }
+    setBusy(false);
+  }
+
+  return (
+    <div className="scan-box" style={{ marginTop: "1rem" }}>
+      <strong>Medical aid card</strong>
+      <p className="muted" style={{ margin: "0.25rem 0 0.6rem" }}>Scan the front of the card and the details below fill in
+        for you to check. The photo is kept with the documents.</p>
+      <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
+      <input ref={picker} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" hidden onChange={onFile} />
+      <span className="row" style={{ gap: "0.5rem" }}>
+        <button type="button" style={{ flex: "0 0 auto" }} disabled={busy} onClick={() => camera.current?.click()}>
+          {busy ? "Reading the card…" : "Scan medical aid card"}
+        </button>
+        <button type="button" className="secondary" style={{ flex: "0 0 auto" }} disabled={busy}
+          onClick={() => picker.current?.click()}>Choose a photo or scan</button>
+      </span>
+      {message && <p className={message.ok ? "notice" : "muted"} style={{ margin: "0.75rem 0 0" }}>{message.text}</p>}
     </div>
   );
 }

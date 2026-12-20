@@ -26,6 +26,7 @@ from ..models import (
     Appointment,
     AppointmentStatus,
     BookingSource,
+    DocumentKind,
     Invoice,
     InvoiceStatus,
     Patient,
@@ -42,6 +43,8 @@ from ..phone import normalise_za_mobile
 from ..scheduling import is_open, open_slots
 from ..schemas import (
     AppointmentOut,
+    CardScanIn,
+    CardScanOut,
     CodeRequestOut,
     DeviceIn,
     DocumentOut,
@@ -323,6 +326,16 @@ def scan_my_document(body: PortalDocumentIn, patient: Me, db: DB):
                  entity="document", entity_id=doc.id, detail={"kind": doc.kind.value})
     db.commit()
     return docs.to_out(doc)
+
+
+@router.post("/medical-aid-card", response_model=CardScanOut, status_code=201)
+def scan_my_medical_aid_card(body: CardScanIn, patient: Me, db: DB):
+    """From "Update my details": save a photo of the card and read the details off it
+    to fill in the form. Nothing changes on the patient until they press Save."""
+    doc = scan_my_document(PortalDocumentIn(kind=DocumentKind.medical_aid_card, data_base64=body.data_base64,
+                                            title=body.side, for_patient_id=body.for_patient_id), patient, db)
+    details, message = docs.read_card_details(db.get(PatientDocument, doc.id))
+    return CardScanOut(document=doc, details=details, message=message)
 
 
 @router.get("/documents/{document_id}/file")

@@ -43,7 +43,7 @@ export function describe(d: Doc): string {
 }
 
 /** Opens the camera (or the photo library) with a crop step, so the result reads like a scan. */
-async function capture(from: "camera" | "library") {
+export async function capture(from: "camera" | "library") {
   const options: ImagePicker.ImagePickerOptions = {
     mediaTypes: ["images"], allowsEditing: true, quality: 0.6, base64: true,
   };
@@ -57,13 +57,15 @@ async function capture(from: "camera" | "library") {
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-export function ScanForm({ kind: initialKind, people, onSave, onDone }: {
+export function ScanForm({ kind: initialKind, kinds = KINDS, people, onSave, onDone }: {
   kind?: DocKind;
+  /** Which kinds to offer. The patient app scans medical aid cards from "Update my details" instead. */
+  kinds?: DocKind[];
   people?: { id: string; first_name: string }[];
   onSave: (body: Record<string, unknown>) => Promise<unknown>;
   onDone: (saved: boolean) => void;
 }) {
-  const [kind, setKind] = useState<DocKind>(initialKind ?? "medical_aid_card");
+  const [kind, setKind] = useState<DocKind>(initialKind ?? kinds[0]);
   const [forId, setForId] = useState(people?.[0]?.id);
   const [photo, setPhoto] = useState<{ uri: string; base64: string } | null>(null);
   const [side, setSide] = useState("Front");
@@ -116,7 +118,7 @@ export function ScanForm({ kind: initialKind, people, onSave, onDone }: {
     <View style={{ gap: 14 }}>
       <Text style={s.label}>What are you scanning?</Text>
       <View style={[s.row, { flexWrap: "wrap" }]}>
-        {KINDS.map((k) => <Chip key={k} on={k === kind} text={KIND[k].label} onPress={() => setKind(k)} />)}
+        {kinds.map((k) => <Chip key={k} on={k === kind} text={KIND[k].label} onPress={() => setKind(k)} />)}
       </View>
       <Text style={s.muted}>{KIND[kind].hint}</Text>
 
@@ -246,3 +248,49 @@ export function DocCard({ doc, filePath, token, owner, onRemove }: {
 /** Helper for uploads, so screens don't repeat the JSON plumbing. */
 export const uploadDoc = (path: string, token: string) => (body: Record<string, unknown>) =>
   api(path, { method: "POST", body: JSON.stringify(body) }, token);
+
+export type CardDetails = {
+  medical_aid_scheme: string | null; medical_aid_plan: string | null; medical_aid_number: string | null;
+  dependant_code: string | null; member_name: string | null;
+};
+
+/**
+ * "Scan my medical aid card" on the details form. Takes a photo, saves it to the
+ * patient's documents and reads the scheme, plan, member number and dependant
+ * code off it. `onRead` fills the form; nothing is saved until the person presses Save.
+ */
+export function CardScanButton({ path, token, forPatientId, onRead }: {
+  path: string; token: string; forPatientId?: string; onRead: (d: CardDetails) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [read, setRead] = useState(false);
+  const [error, setError] = useState("");
+
+  async function scan(from: "camera" | "library") {
+    setError(""); setMessage("");
+    try {
+      const r = await capture(from);
+      const a = r.canceled ? null : r.assets[0];
+      if (!a?.base64) return;
+      setBusy(true);
+      const out = await api<{ details: CardDetails | null; message: string }>(path, {
+        method: "POST", body: JSON.stringify({ data_base64: a.base64, side: "Front", for_patient_id: forPatientId }),
+      }, token);
+      setMessage(out.message);
+      setRead(!!out.details);
+      if (out.details) onRead(out.details);
+    } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  }
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Button title={busy ? "Reading your card…" : "Scan my medical aid card"} onPress={() => scan("camera")} disabled={busy} />
+      {!busy && <Button title="Use a photo I already took" variant="quiet" onPress={() => scan("library")} />}
+      {busy && <ActivityIndicator color={c.jacaranda} />}
+      {!!message && <Text style={read ? s.notice : s.muted}>{message}</Text>}
+      {!!error && <Text style={s.error}>{error}</Text>}
+    </View>
+  );
+}

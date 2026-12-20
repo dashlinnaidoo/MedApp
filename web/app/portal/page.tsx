@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Documents from "../Documents";
+import Documents, { CardScan } from "../Documents";
 import Pill from "../Pill";
 import Choice from "../Choice";
 import {
@@ -369,6 +369,15 @@ function Details({ token }: { token: string }) {
         const noAid = !form.medical_aid_scheme;
         return (
           <div key={k}>
+            {k === "medical_aid_scheme" && (
+              <CardScan path="/portal/medical-aid-card" token={token} onRead={(d) => setForm((f) => ({
+                ...f,
+                medical_aid_scheme: d.medical_aid_scheme ?? f.medical_aid_scheme ?? "",
+                medical_aid_plan: d.medical_aid_plan ?? f.medical_aid_plan ?? "",
+                medical_aid_number: d.medical_aid_number ?? f.medical_aid_number ?? "",
+                dependant_code: d.dependant_code ?? f.dependant_code ?? "",
+              }))} />
+            )}
             <label htmlFor={k}>{l}</label>
             {k === "medical_aid_scheme" ? (
               <Choice id={k} value={form[k] ?? ""} onChange={put} options={MEDICAL_AID_SCHEMES} placeholder="None (I pay cash)" />
@@ -410,7 +419,7 @@ function MyDocuments({ token }: { token: string }) {
   if (!people) return <p className="muted">Loading…</p>;
   return (
     <>
-      <p className="muted">Scan your medical aid card, prescriptions and sick notes, or download a copy of a sick
+      <p className="muted">Scan prescriptions and sick notes (your medical aid card is under My details), or download a copy of a sick
         note for your employer. Only you and the practice can see these.</p>
       <Documents token={token} people={people} title="My documents" paths={{
         list: "/portal/documents", upload: "/portal/documents",

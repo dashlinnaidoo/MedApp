@@ -4,7 +4,7 @@ import Pill from "../../Pill";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import Documents from "../../Documents";
+import Documents, { CardScan } from "../../Documents";
 import Choice from "../../Choice";
 import Results from "../../Results";
 import StaffNav from "../../StaffNav";
@@ -52,6 +52,8 @@ export default function PatientProfile() {
   const [consults, setConsults] = useState<Consultation[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [edit, setEdit] = useState<Record<string, string> | null>(null);
+  // Bumped after a card scan so the documents list shows the new photo.
+  const [docsVersion, setDocsVersion] = useState(0);
   const [allergy, setAllergy] = useState("");
   const [condition, setCondition] = useState("");
   const [error, setError] = useState("");
@@ -112,6 +114,16 @@ export default function PatientProfile() {
           ) : (
             <form onSubmit={(e) => { e.preventDefault();
               save(Object.fromEntries(Object.entries(edit).map(([k, v]) => [k, v || null]))); }}>
+              <CardScan path={`/patients/${p.id}/medical-aid-card`} onRead={(d) => {
+                setDocsVersion((n) => n + 1);
+                setEdit((f) => f && ({
+                  ...f,
+                  medical_aid_scheme: d.medical_aid_scheme ?? f.medical_aid_scheme,
+                  medical_aid_plan: d.medical_aid_plan ?? f.medical_aid_plan,
+                  medical_aid_number: d.medical_aid_number ?? f.medical_aid_number,
+                  dependant_code: d.dependant_code ?? f.dependant_code,
+                }));
+              }} />
               <div className="row">
                 {EDITABLE.map(([k, l]) => (
                   <div key={k}><label>{l}</label>
@@ -137,7 +149,7 @@ export default function PatientProfile() {
 
         {isClinician && me && <Results patient={p} role={me.role} />}
 
-        <Documents staff paths={{
+        <Documents key={docsVersion} staff paths={{
           list: `/patients/${p.id}/documents`, upload: `/patients/${p.id}/documents`,
           file: (d) => `/documents/${d}/file`, remove: (d) => `/documents/${d}/remove`,
         }} />
