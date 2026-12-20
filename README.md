@@ -114,7 +114,7 @@ npm install
 npm run dev
 ```
 Open http://localhost:3000 and sign in. The full list of demo logins, and what to try with each,
-is in [docs/DEMO_LOGINS.md](docs/DEMO_LOGINS.md). Every staff account uses the password `demo-password-123`:
+is in [docs/DEMO_LOGINS.md](docs/DEMO_LOGINS.md). Every staff account uses the password `1234`:
 
 | Role | Email | Name |
 |---|---|---|

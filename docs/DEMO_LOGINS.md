@@ -5,7 +5,7 @@ Run `python -m app.seed --reset` in the `api` folder to load (or restart) the de
 
 ## Staff (web app at http://localhost:3000, doctors and nurses also on the phone app)
 
-Password for every staff account: `demo-password-123`
+Password for every staff account: `1234`
 
 | Role | Email | Name | What to try |
 |---|---|---|---|
