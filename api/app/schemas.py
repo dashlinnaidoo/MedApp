@@ -110,12 +110,26 @@ class AppointmentIn(BaseModel):
     practitioner_id: str | None = None
     source: BookingSource = BookingSource.reception
 
+    _local = field_validator("starts_at", mode="after")(classmethod(lambda cls, v: _practice_time(v)))
+
+
+def _practice_time(v: datetime) -> datetime:
+    """A time sent without a time zone means the practice's local time."""
+    if isinstance(v, datetime) and v.tzinfo is None:
+        from zoneinfo import ZoneInfo
+
+        from .config import get_settings
+        return v.replace(tzinfo=ZoneInfo(get_settings().practice_timezone))
+    return v
+
 
 class PatientBookingIn(BaseModel):
     starts_at: datetime
     consultation_type: str = "General consultation"
     practitioner_id: str | None = None
     for_patient_id: str | None = None  # book for a dependant
+
+    _local = field_validator("starts_at", mode="after")(classmethod(lambda cls, v: _practice_time(v)))
 
 
 class AppointmentOut(ORM):

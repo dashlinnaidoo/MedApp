@@ -14,7 +14,6 @@ from sqlalchemy import (
     JSON,
     Boolean,
     Date,
-    DateTime,
     Enum,
     ForeignKey,
     Integer,
@@ -26,7 +25,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, deferred, mapped_column, relationship
 
-from .db import Base
+from .db import Base, UTCDateTime
 
 
 def _uuid() -> str:
@@ -97,7 +96,7 @@ class Practice(Base):
     email: Mapped[str | None] = mapped_column(String(254))
     # Only once registered for VAT (compulsory above R2.3 million turnover a year).
     vat_number: Mapped[str | None] = mapped_column(String(20))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
 
 class StaffUser(Base):
@@ -155,7 +154,7 @@ class Patient(Base):
     main_member_id_number: Mapped[str | None] = mapped_column(String(30))
     # Reception checks the medical aid details against the card photo before
     # the visit. Changing any medical aid detail clears this again.
-    medical_aid_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    medical_aid_verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     medical_aid_verified_by: Mapped[str | None] = mapped_column(String(200))
 
     allergies: Mapped[list] = mapped_column(JSON, default=list)
@@ -163,8 +162,8 @@ class Patient(Base):
 
     # True when reception captured the details for a patient (e.g. no phone).
     registered_by_staff: Mapped[bool] = mapped_column(Boolean, default=False)
-    popia_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    popia_consent_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
     appointments: Mapped[list["Appointment"]] = relationship(back_populates="patient")
 
@@ -176,7 +175,7 @@ class Appointment(Base):
     practice_id: Mapped[str] = mapped_column(ForeignKey("practices.id"), index=True)
     patient_id: Mapped[str] = mapped_column(ForeignKey("patients.id"), index=True)
     practitioner_id: Mapped[str | None] = mapped_column(ForeignKey("staff_users.id"))
-    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    starts_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
     duration_minutes: Mapped[int] = mapped_column(Integer, default=15)
     consultation_type: Mapped[str] = mapped_column(String(100), default="General consultation")
     status: Mapped[AppointmentStatus] = mapped_column(
@@ -186,16 +185,16 @@ class Appointment(Base):
     # Short code printed on appointment cards and sent by SMS, so patients
     # without a smartphone can check in at the kiosk or front desk.
     reference: Mapped[str] = mapped_column(String(8), index=True)
-    checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    checked_in_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     # Day-before reminder. The week-before reminder has its own column.
-    reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    reminder_week_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    reminder_week_sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     # When a nurse or doctor last called the patient from the waiting room.
-    called_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    called_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     called_to: Mapped[str | None] = mapped_column(String(20))  # "nurse" or "doctor"
     called_by_name: Mapped[str | None] = mapped_column(String(200))
     called_room: Mapped[str | None] = mapped_column(String(50))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
     patient: Mapped[Patient] = relationship(back_populates="appointments")
 
@@ -230,7 +229,7 @@ class AuditLog(Base):
     entity: Mapped[str] = mapped_column(String(50))
     entity_id: Mapped[str] = mapped_column(String(36))
     detail: Mapped[dict] = mapped_column(JSON, default=dict)
-    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
 
 class OutboundMessage(Base):
@@ -245,7 +244,7 @@ class OutboundMessage(Base):
     to: Mapped[str | None] = mapped_column(String(254))
     body: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default="queued")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
 
 class PatientLoginCode(Base):
@@ -256,7 +255,7 @@ class PatientLoginCode(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     patient_id: Mapped[str] = mapped_column(ForeignKey("patients.id"), index=True)
     code_hash: Mapped[str] = mapped_column(String(100))
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
     used: Mapped[bool] = mapped_column(Boolean, default=False)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
 
@@ -271,9 +270,9 @@ class SignupCode(Base):
     practice_id: Mapped[str] = mapped_column(ForeignKey("practices.id"), index=True)
     mobile_number: Mapped[str] = mapped_column(String(20), index=True)
     code_hash: Mapped[str] = mapped_column(String(100))
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
     attempts: Mapped[int] = mapped_column(Integer, default=0)
-    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     # Set when the account is created, so one confirmed code makes one account.
     patient_id: Mapped[str | None] = mapped_column(ForeignKey("patients.id"))
 
@@ -340,9 +339,9 @@ class Consultation(Base):
     # The procedures done, typed by the doctor for reception to bill.
     procedures_note: Mapped[str | None] = mapped_column(Text, default="")
     version: Mapped[int] = mapped_column(Integer, default=1)
-    signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    signed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     signed_by: Mapped[str | None] = mapped_column(String(36))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
     practitioner: Mapped["StaffUser | None"] = relationship()
 
@@ -368,7 +367,7 @@ class ConsultationVersion(Base):
     snapshot: Mapped[dict] = mapped_column(JSON)
     edited_by: Mapped[str] = mapped_column(String(36))
     reason: Mapped[str | None] = mapped_column(Text)
-    edited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    edited_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
 
 class Tariff(Base):
@@ -409,8 +408,8 @@ class Invoice(Base):
     # e.g. the reason a medical aid rejected the claim, so it can be followed up.
     claim_note: Mapped[str | None] = mapped_column(String(300))
     approved_by: Mapped[str | None] = mapped_column(String(36))
-    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
     lines: Mapped[list["InvoiceLine"]] = relationship(
         back_populates="invoice", cascade="all, delete-orphan", order_by="InvoiceLine.id"
@@ -450,7 +449,7 @@ class Payment(Base):
     method: Mapped[PaymentMethod] = mapped_column(Enum(PaymentMethod))
     reference: Mapped[str | None] = mapped_column(String(100))
     received_by: Mapped[str] = mapped_column(String(100))
-    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    received_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
     invoice: Mapped[Invoice] = relationship(back_populates="payments")
 
@@ -465,7 +464,7 @@ class PatientDevice(Base):
     patient_id: Mapped[str] = mapped_column(ForeignKey("patients.id"), index=True)
     push_token: Mapped[str] = mapped_column(String(200), unique=True)
     platform: Mapped[str] = mapped_column(String(20), default="unknown")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
 
 class DocumentKind(str, enum.Enum):
@@ -515,9 +514,9 @@ class PatientDocument(Base):
     # "staff:<id>" or "patient:<id>", plus a readable name for the list.
     uploaded_by: Mapped[str] = mapped_column(String(100))
     uploaded_by_name: Mapped[str] = mapped_column(String(200), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
-    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    removed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     removed_by: Mapped[str | None] = mapped_column(String(100))
     removed_reason: Mapped[str | None] = mapped_column(Text)
 
@@ -574,16 +573,16 @@ class PatientResult(Base):
     document_id: Mapped[str | None] = mapped_column(ForeignKey("patient_documents.id"))
 
     entered_by: Mapped[str] = mapped_column(String(36))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
     reviewed_by: Mapped[str | None] = mapped_column(String(36))
-    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
     # What the patient sees once released.
-    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    released_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     patient_flag: Mapped[str | None] = mapped_column(String(20))
     patient_note: Mapped[str] = mapped_column(Text, default="")
 
-    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    removed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     removed_reason: Mapped[str | None] = mapped_column(Text)
 
     @property
