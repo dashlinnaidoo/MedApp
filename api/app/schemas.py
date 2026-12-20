@@ -433,6 +433,31 @@ class DocumentOut(ORM):
     can_open: bool = True
 
 
+class CardScanIn(BaseModel):
+    data_base64: str = Field(min_length=8)
+    side: str = Field(default="Front", max_length=20)
+    # In the portal, a parent can scan a child's card.
+    for_patient_id: str | None = None
+
+
+class CardDetailsOut(BaseModel):
+    """What could be read off a medical aid card. Anything unreadable is None.
+    Nothing is saved to the patient until a person checks it and presses Save."""
+
+    medical_aid_scheme: str | None = None
+    medical_aid_plan: str | None = None
+    medical_aid_number: str | None = None
+    dependant_code: str | None = None
+    member_name: str | None = None
+
+
+class CardScanOut(BaseModel):
+    document: DocumentOut
+    details: CardDetailsOut | None = None
+    # Shown to the person, e.g. "Check the details below" or why it couldn't read.
+    message: str
+
+
 class DocumentRemoveIn(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
 

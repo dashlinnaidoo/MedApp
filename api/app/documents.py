@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import DocumentKind, PatientDocument, Role
-from .schemas import DocumentIn, DocumentOut
+from .schemas import CardDetailsOut, DocumentIn, DocumentOut
 
 MAX_BYTES = 10 * 1024 * 1024
 
@@ -105,3 +105,20 @@ def mark_removed(doc: PatientDocument, actor: str, reason: str) -> None:
     doc.removed_at = datetime.now(timezone.utc)
     doc.removed_by = actor
     doc.removed_reason = reason
+
+
+def read_card_details(doc: PatientDocument) -> tuple[CardDetailsOut | None, str]:
+    """Reads a freshly scanned medical aid card. Returns the details (or None) and a
+    message for the person. Reading never blocks saving the scan itself."""
+    from .card_reader import CardReaderUnavailable, read_card
+
+    try:
+        details = read_card(doc.content, doc.content_type)
+    except CardReaderUnavailable as e:
+        return None, f"Card saved. {e} Please type the details."
+    if details is None:
+        return None, "Card saved, but it couldn't be read. Try a sharper photo, or type the details."
+    d = details
+    if not (d.medical_aid_scheme or d.medical_aid_plan or d.medical_aid_number):
+        return None, "Card saved, but no details could be read. Try the other side, or type them."
+    return details, "Read from the card. Please check the details, then press Save."

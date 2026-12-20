@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { FLAG_TEXT, TIME_ZONE, api, rangeText, type Appointment, type Patient, type PatientResult } from "../api";
-import { DocCard, KIND, KINDS, ScanForm, uploadDoc, type Doc, type DocKind } from "../documents";
+import { CardScanButton, DocCard, KIND, KINDS, ScanForm, uploadDoc, type Doc, type DocKind } from "../documents";
 import { DEPENDANT_CODES, MEDICAL_AID_SCHEMES, PATIENT_VISIT_TYPES } from "../options";
 import { Button, Field, Header, Pick, Section, StatusPill, c, s } from "../ui";
 
@@ -157,6 +157,9 @@ const CHANNELS = [
   { value: "email", label: "Email" },
 ];
 
+// Medical aid cards are scanned from "Update my details", where the card fills in the form.
+const SCAN_HERE: DocKind[] = ["prescription", "sick_note"];
+
 function Details({ token, me, onDone }: { token: string; me: Me; onDone: () => void }) {
   const [form, setForm] = useState({
     mobile_number: me.mobile_number ?? "", email: me.email ?? "",
@@ -190,6 +193,14 @@ function Details({ token, me, onDone }: { token: string; me: Me; onDone: () => v
         </Pressable>
       ))}
       <Text style={s.h2}>Medical aid</Text>
+      <Text style={s.muted}>Scan the front of your card and we&apos;ll fill in the details for you to check.</Text>
+      <CardScanButton path="/portal/medical-aid-card" token={token} onRead={(d) => setForm((f) => ({
+        ...f,
+        medical_aid_scheme: d.medical_aid_scheme ?? f.medical_aid_scheme,
+        medical_aid_plan: d.medical_aid_plan ?? f.medical_aid_plan,
+        medical_aid_number: d.medical_aid_number ?? f.medical_aid_number,
+        dependant_code: d.dependant_code ?? f.dependant_code,
+      }))} />
       <Pick label="Scheme" options={[{ value: "", label: "None, I pay cash" }, ...MEDICAL_AID_SCHEMES]}
         value={form.medical_aid_scheme} onChange={set("medical_aid_scheme")} other />
       {!!form.medical_aid_scheme && (
@@ -354,7 +365,7 @@ function Documents({ token, people, onDone, startScan = null }: {
     return (
       <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
         <Header title={KIND[scanning].scan} />
-        <ScanForm kind={scanning} people={people} onSave={uploadDoc("/portal/documents", token)}
+        <ScanForm kind={scanning} kinds={SCAN_HERE} people={people} onSave={uploadDoc("/portal/documents", token)}
           onDone={() => { setScanning(null); load(); }} />
       </ScrollView>
     );
@@ -363,7 +374,8 @@ function Documents({ token, people, onDone, startScan = null }: {
   return (
     <ScrollView contentContainerStyle={s.pad}>
       <Header title="My documents" subtitle="Only you and your practice can see these." />
-      {KINDS.map((k) => <Button key={k} title={KIND[k].scan} variant="secondary" onPress={() => setScanning(k)} />)}
+      {SCAN_HERE.map((k) => <Button key={k} title={KIND[k].scan} variant="secondary" onPress={() => setScanning(k)} />)}
+      <Text style={s.small}>To scan your medical aid card, go to Update my details. It fills in your details from the card.</Text>
       {!!error && <Text style={s.error}>{error}</Text>}
       {docs === null && !error && <ActivityIndicator color={c.jacaranda} />}
       {KINDS.map((k) => {

@@ -13,7 +13,7 @@ from .. import audit
 from .. import documents as docs
 from ..db import get_db
 from ..models import DocumentKind, Patient, PatientDocument, Role, StaffUser
-from ..schemas import DocumentIn, DocumentOut, DocumentRemoveIn
+from ..schemas import CardScanIn, CardScanOut, DocumentIn, DocumentOut, DocumentRemoveIn
 from ..security import FRONT_DESK, require_roles
 from .patients import get_patient
 
@@ -60,6 +60,16 @@ def scan_document(patient_id: str, body: DocumentIn, user: Scanner, db: DB):
                  detail={"kind": doc.kind.value, "patient_id": patient.id})
     db.commit()
     return docs.to_out(doc, docs.staff_can_open(user.role, doc.kind))
+
+
+@router.post("/patients/{patient_id}/medical-aid-card", response_model=CardScanOut, status_code=201)
+def scan_medical_aid_card(patient_id: str, body: CardScanIn, user: Scanner, db: DB):
+    """Save a photo of the patient's medical aid card and read the details off it.
+    The details only fill in the form; staff check them and save the patient as usual."""
+    doc = scan_document(patient_id, DocumentIn(kind=DocumentKind.medical_aid_card,
+                                               data_base64=body.data_base64, title=body.side), user, db)
+    details, message = docs.read_card_details(db.get(PatientDocument, doc.id))
+    return CardScanOut(document=doc, details=details, message=message)
 
 
 @router.get("/patients/{patient_id}/documents", response_model=list[DocumentOut])

@@ -20,7 +20,7 @@ export default function Choice({
 }) {
   const known = options.some((o) => val(o) === value);
   const [typing, setTyping] = useState(!!value && !known);
-  const showText = other && (typing || (!!value && !known));
+  const showText = other && !known && (typing || !!value);
   return (
     <>
       <select id={id} aria-label={ariaLabel} required={required && !showText}

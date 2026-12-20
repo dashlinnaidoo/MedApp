@@ -19,6 +19,12 @@ class Settings(BaseSettings):
     # "console" prints messages instead of sending them. Swap for a real
     # provider (e.g. Clickatell, BulkSMS) in production.
     sms_provider: str = "console"
+    # Reading medical aid cards: "claude" sends the card photo to Claude to
+    # read the scheme, plan and member number, "off" turns this off (staff and
+    # patients then type the details). Credentials come from ANTHROPIC_API_KEY
+    # here or in the environment, or from `ant auth login`.
+    card_reader: str = "claude"
+    anthropic_api_key: str | None = None
     # Used to work out what "today" means for the queue and kiosk.
     practice_timezone: str = "Africa/Johannesburg"
 
