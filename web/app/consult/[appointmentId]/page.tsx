@@ -91,7 +91,7 @@ export default function ConsultationScreen() {
     const fields = isDoctor
       ? ["vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan", "prescriptions",
          "follow_up", "sick_note_days", "sick_note_from", "sick_note_fitness", "sick_note_show_diagnosis",
-         "notes", "patient_summary", "bill_to", "billing_note"] as const
+         "notes", "patient_summary", "bill_to", "billing_note", "procedures_note"] as const
       : ["vitals", "symptoms"] as const;
     const body: Record<string, unknown> = {};
     for (const f of fields) {
@@ -296,10 +296,13 @@ export default function ConsultationScreen() {
               {draft.bill_to === "medical_aid" && patient && !patient.medical_aid_number && (
                 <p className="error">This patient has no medical aid on file. Ask reception to scan their card.</p>
               )}
-              <label htmlFor="billing-note">Note for reception (optional)</label>
-              <input id="billing-note" placeholder="e.g. Chronic benefit, PMB condition, or patient asked not to claim" value={draft.billing_note}
-                onChange={(e) => set("billing_note", e.target.value)} />
-              <label>Items</label>
+              <label htmlFor="billing-note">Message for reception about billing</label>
+              <textarea id="billing-note" rows={3} placeholder="e.g. Chronic benefit, PMB condition, or patient asked not to claim"
+                value={draft.billing_note} onChange={(e) => set("billing_note", e.target.value)} />
+              <label htmlFor="procedures">Procedures done</label>
+              <textarea id="procedures" rows={3} placeholder="e.g. Consultation, ECG, wound dressing, B12 injection"
+                value={draft.procedures_note} onChange={(e) => set("procedures_note", e.target.value)} />
+              <label>Price list codes (optional)</label>
               {draft.procedures.map((p, i) => (
                 <p key={i}><code>{p.code}</code> {p.description} × {p.quantity}{" "}
                   <button className="small secondary" onClick={() => set("procedures", draft.procedures.filter((_, j) => j !== i))}>Remove</button></p>

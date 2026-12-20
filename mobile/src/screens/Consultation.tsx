@@ -13,7 +13,7 @@ type Consult = {
   vitals: Record<string, number | null>; symptoms: string; examination: string;
   diagnoses: Code[]; procedures: { code: string; description: string; quantity: number }[];
   treatment_plan: string; prescriptions: Rx[]; follow_up: string; sick_note_days: number | null; sick_note_from: string | null;
-  notes: string; patient_summary: string; bill_to: string | null; billing_note: string;
+  notes: string; patient_summary: string; bill_to: string | null; billing_note: string; procedures_note: string;
 };
 
 const BILL_TO = [
@@ -34,7 +34,7 @@ const VITALS: [string, string][] = [
 ];
 const DOCTOR_FIELDS = ["vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan",
   "prescriptions", "follow_up", "sick_note_days", "sick_note_from", "notes", "patient_summary", "bill_to",
-  "billing_note"] as const;
+  "billing_note", "procedures_note"] as const;
 
 export default function Consultation({ token, appointment, role, onBack }: {
   token: string; appointment: Appointment; role: string; onBack: () => void;
@@ -216,9 +216,11 @@ export default function Consultation({ token, appointment, role, onBack }: {
 
           <Section title="Billing">
             <Pick label="Bill to" options={BILL_TO} value={d.bill_to ?? ""} onChange={(v) => set("bill_to", v || null)} />
-            <Field label="Note for reception (optional)" value={d.billing_note ?? ""} onChangeText={(v) => set("billing_note", v)}
-              placeholder="e.g. chronic benefit, or don't claim" />
-            <Text style={s.label}>Items</Text>
+            <Field label="Message for reception about billing" multiline value={d.billing_note ?? ""}
+              onChangeText={(v) => set("billing_note", v)} placeholder="e.g. chronic benefit, or don't claim" />
+            <Field label="Procedures done" multiline value={d.procedures_note ?? ""}
+              onChangeText={(v) => set("procedures_note", v)} placeholder="e.g. consultation, ECG, wound dressing" />
+            <Text style={s.label}>Price list codes (optional)</Text>
             {d.procedures.map((p, i) => (
               <View key={i} style={[s.row, { justifyContent: "space-between" }]}>
                 <Text style={[s.body, { flex: 1 }]}>{p.code} {p.description}</Text>

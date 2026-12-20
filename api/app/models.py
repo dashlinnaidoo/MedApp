@@ -150,6 +150,9 @@ class Patient(Base):
     medical_aid_plan: Mapped[str | None] = mapped_column(String(100))
     medical_aid_number: Mapped[str | None] = mapped_column(String(50))
     dependant_code: Mapped[str | None] = mapped_column(String(5))
+    # When the patient is a dependant on someone else's medical aid (e.g. a spouse).
+    main_member_name: Mapped[str | None] = mapped_column(String(200))
+    main_member_id_number: Mapped[str | None] = mapped_column(String(30))
     # Reception checks the medical aid details against the card photo before
     # the visit. Changing any medical aid detail clears this again.
     medical_aid_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -258,6 +261,23 @@ class PatientLoginCode(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class SignupCode(Base):
+    """One-time code that proves a new patient owns their cellphone number
+    before they create an account on the phone app or patient website."""
+
+    __tablename__ = "signup_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    practice_id: Mapped[str] = mapped_column(ForeignKey("practices.id"), index=True)
+    mobile_number: Mapped[str] = mapped_column(String(20), index=True)
+    code_hash: Mapped[str] = mapped_column(String(100))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set when the account is created, so one confirmed code makes one account.
+    patient_id: Mapped[str | None] = mapped_column(ForeignKey("patients.id"))
+
+
 # --- Phase 1 completion: calendars, consultations, billing ---------------
 
 
@@ -310,13 +330,15 @@ class Consultation(Base):
     sick_note_fitness: Mapped[str | None] = mapped_column(String(20), default="unfit")
     sick_note_show_diagnosis: Mapped[bool | None] = mapped_column(Boolean, default=False)
     # The doctor's own notes about the visit, read by reception for billing.
-    notes: Mapped[str] = mapped_column(Text, default="")
+    notes: Mapped[str | None] = mapped_column(Text, default="")
     # What the patient receives after sign-off, in plain language.
-    patient_summary: Mapped[str] = mapped_column(Text, default="")
+    patient_summary: Mapped[str | None] = mapped_column(Text, default="")
     # How the doctor wants the visit billed: "medical_aid", "private" (patient
     # pays) or "no_charge", plus anything reception should know.
     bill_to: Mapped[str | None] = mapped_column(String(20))
-    billing_note: Mapped[str] = mapped_column(Text, default="")
+    billing_note: Mapped[str | None] = mapped_column(Text, default="")
+    # The procedures done, typed by the doctor for reception to bill.
+    procedures_note: Mapped[str | None] = mapped_column(Text, default="")
     version: Mapped[int] = mapped_column(Integer, default=1)
     signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     signed_by: Mapped[str | None] = mapped_column(String(36))

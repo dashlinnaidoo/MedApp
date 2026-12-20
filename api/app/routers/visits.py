@@ -59,7 +59,8 @@ def signed_visits(user: FrontDesk, db: DB, day: Annotated[datetime | None, Query
             patient_name=f"{p.first_name} {p.last_name}", doctor_name=c.practitioner_name,
             signed_at=c.signed_at, notes=c.notes or "", symptoms=c.symptoms,
             diagnoses=c.diagnoses, procedures=c.procedures, bill_to=c.bill_to,
-            billing_note=c.billing_note or "", sick_note_days=c.sick_note_days,
+            billing_note=c.billing_note or "", procedures_note=c.procedures_note or "",
+            sick_note_days=c.sick_note_days,
             follow_up=c.follow_up, medical_aid_scheme=holder.medical_aid_scheme,
             medical_aid_plan=holder.medical_aid_plan, medical_aid_number=holder.medical_aid_number,
             dependant_code=p.dependant_code,
@@ -79,7 +80,8 @@ def _draft_or_approved(db: Session, user: StaffUser, invoice_id: str) -> Invoice
     if inv.status == InvoiceStatus.void:
         raise HTTPException(409, "This invoice was voided")
     if not inv.lines:
-        raise HTTPException(422, "The invoice has no items. Ask the doctor to add billing items.")
+        raise HTTPException(422, "The invoice has no price list codes yet. Billing can add them on the "
+                                 "Billing page from the doctor's procedures.")
     if inv.status == InvoiceStatus.draft:
         inv.status = InvoiceStatus.approved
         inv.approved_by, inv.approved_at = user.id, datetime.now(timezone.utc)

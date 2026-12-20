@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { ScrollView, Text } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { PRACTICE_ID, api } from "../api";
 import { ensureNotificationPermission, onLoginCode, showCodeNotification } from "../notifications";
-import { Button, Field, Header, s } from "../ui";
+import { Button, Field, Header, c, s } from "../ui";
 
-export default function PatientSignIn({ onSignedIn, onBack }: {
-  onSignedIn: (token: string) => void; onBack: () => void;
+export default function PatientSignIn({ onSignedIn, onBack, onCreate }: {
+  onSignedIn: (token: string) => void; onBack: () => void; onCreate: () => void;
 }) {
   const [mobile, setMobile] = useState("");
   const [code, setCode] = useState("");
@@ -63,6 +63,9 @@ export default function PatientSignIn({ onSignedIn, onBack }: {
             autoComplete="tel" placeholder="082 000 0001" />
           {!!error && <Text style={s.error}>{error}</Text>}
           <Button title={busy ? "Sending…" : "Send me a code"} onPress={sendCode} disabled={!mobile || busy} />
+          <View style={{ height: 1, backgroundColor: c.line, marginVertical: 8 }} />
+          <Text style={s.body}>New to the practice?</Text>
+          <Button title="Create an account" variant="secondary" onPress={onCreate} />
         </>
       ) : (
         <>

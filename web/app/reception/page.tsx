@@ -256,7 +256,8 @@ function VisitForBilling({ v, onPost }: { v: FrontDeskVisit; onPost: (path: stri
               <span className="muted"> {v.medical_aid_scheme} {v.medical_aid_plan} {v.medical_aid_number}{v.dependant_code ? ` (dep ${v.dependant_code})` : ""}
                 {!v.medical_aid_verified && <> <Link href={`/patients/${v.patient_id}#medical-aid`} className="pill s-pending">not verified</Link></>}</span>
             )}</div>
-          {v.billing_note && <div>Doctor&apos;s billing note: <em>{v.billing_note}</em></div>}
+          {v.billing_note && <div style={{ whiteSpace: "pre-wrap" }}>Doctor&apos;s billing message: <em>{v.billing_note}</em></div>}
+          {v.procedures_note && <div style={{ whiteSpace: "pre-wrap" }}>Procedures: <strong>{v.procedures_note}</strong></div>}
           <div className="muted">
             {v.diagnoses.map((d) => `${d.code} ${d.description}`).join("; ")}
             {v.procedures.length > 0 && ` · ${v.procedures.map((p) => `${p.code} ${p.description}${p.quantity > 1 ? ` x${p.quantity}` : ""}`).join(", ")}`}

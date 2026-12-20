@@ -20,6 +20,7 @@ import { useStaff } from "@/lib/useStaff";
 const EDITABLE: [keyof Patient | "proxy_relationship", string][] = [
   ["sex", "Sex"], ["mobile_number", "Mobile"], ["email", "Email"], ["address", "Address"], ["medical_aid_scheme", "Medical aid scheme"],
   ["medical_aid_plan", "Plan"], ["medical_aid_number", "Medical aid number"], ["dependant_code", "Dependant code"],
+  ["main_member_name", "Main member (if not the patient)"], ["main_member_id_number", "Main member ID number"],
   ["proxy_name", "Next of kin / caregiver"], ["proxy_mobile", "Their mobile"], ["proxy_relationship", "Relationship"],
 ];
 

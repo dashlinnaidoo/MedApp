@@ -81,6 +81,8 @@ class PatientOut(ORM):
     registered_by_staff: bool
     medical_aid_verified_at: datetime | None = None
     medical_aid_verified_by: str | None = None
+    main_member_name: str | None = None
+    main_member_id_number: str | None = None
 
 
 class MedicalAidVerifyIn(BaseModel):
@@ -247,6 +249,8 @@ class PatientUpdate(BaseModel):
     medical_aid_plan: str | None = None
     medical_aid_number: str | None = None
     dependant_code: str | None = None
+    main_member_name: str | None = None
+    main_member_id_number: str | None = None
     allergies: list[str] | None = None
     chronic_conditions: list[str] | None = None
 
@@ -309,6 +313,7 @@ class ConsultationUpdate(BaseModel):
     patient_summary: str | None = None
     bill_to: Literal["medical_aid", "private", "no_charge"] | None = None
     billing_note: str | None = None
+    procedures_note: str | None = None
     # Required when changing a signed consultation.
     amendment_reason: str | None = None
 
@@ -338,8 +343,9 @@ class ConsultationOut(ORM):
     patient_summary: str = ""
     bill_to: str | None = None
     billing_note: str = ""
+    procedures_note: str = ""
 
-    @field_validator("notes", "patient_summary", "billing_note", mode="before")
+    @field_validator("notes", "patient_summary", "billing_note", "procedures_note", mode="before")
     @classmethod
     def _text_default(cls, v):
         return v or ""
@@ -638,6 +644,7 @@ class FrontDeskVisitOut(BaseModel):
     procedures: list[dict]
     bill_to: str | None
     billing_note: str
+    procedures_note: str
     sick_note_days: int | None
     follow_up: str
     medical_aid_scheme: str | None
@@ -665,3 +672,46 @@ class SelfCheckInOut(BaseModel):
     appointment: AppointmentOut
     queue_position: int
     estimated_wait_minutes: int
+
+
+# --- patient sign-up ------------------------------------------------------
+class SignupVerifyOut(BaseModel):
+    # True when the number already has an account: the patient is just signed in.
+    existing: bool
+    access_token: str | None = None
+    # Lets the phone finish creating the account (30 minutes, once).
+    signup_token: str | None = None
+
+
+class SignupCardImage(BaseModel):
+    side: str = Field(default="Front", max_length=20)
+    data_base64: str = Field(min_length=8)
+
+
+class SignupIn(BaseModel):
+    first_name: str = Field(min_length=1, max_length=100)
+    last_name: str = Field(min_length=1, max_length=100)
+    date_of_birth: date
+    sex: Literal["female", "male", "other"] | None = None
+    id_number: str | None = Field(default=None, max_length=30)
+    email: EmailStr | None = None
+    contact_channel: Literal["app", "sms", "whatsapp", "email"] = "app"
+    medical_aid_scheme: str | None = Field(default=None, max_length=100)
+    medical_aid_plan: str | None = Field(default=None, max_length=100)
+    medical_aid_number: str | None = Field(default=None, max_length=50)
+    dependant_code: str | None = Field(default=None, max_length=5)
+    main_member_name: str | None = Field(default=None, max_length=200)
+    main_member_id_number: str | None = Field(default=None, max_length=30)
+    allergies: list[str] = []
+    chronic_conditions: list[str] = []
+    proxy_name: str | None = Field(default=None, max_length=200)
+    proxy_mobile: str | None = None
+    proxy_relationship: str | None = Field(default=None, max_length=50)
+    popia_consent: bool = False
+    # Photos of the medical aid card taken during sign-up, saved to the new file.
+    card_images: list[SignupCardImage] = Field(default=[], max_length=2)
+
+
+class SignupCardOut(BaseModel):
+    details: CardDetailsOut | None = None
+    message: str

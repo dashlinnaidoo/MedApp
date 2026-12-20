@@ -23,7 +23,7 @@ def test_visit_from_booking_to_medical_aid_claim(client, db_session, practice, m
     h = setup_team(client, db_session, practice)
     me, ph = patient_token(client, practice, monkeypatch, medical_aid_scheme="Discovery Health",
                            medical_aid_number="123456789", dependant_code="00")
-    appt = client.post("/appointments", json={"patient_id": me["id"], "starts_at": soon(20)},
+    appt = client.post("/appointments", json={"patient_id": me["id"], "starts_at": soon(1)},
                        headers=h["desk"]).json()
     assert any("/calendar/" in b for b in messages(db_session, me["id"]))
 
@@ -80,7 +80,8 @@ def test_visit_from_booking_to_medical_aid_claim(client, db_session, practice, m
     r = client.patch(f"/consultations/{c['id']}", headers=h["doc"], json={
         "diagnoses": [{"code": "J06.9"}], "procedures": [{"code": "0190", "quantity": 1}],
         "notes": "Viral URTI. Chest clear.", "treatment_plan": "Rest and fluids.",
-        "bill_to": "medical_aid", "billing_note": "Standard GP consult"})
+        "bill_to": "medical_aid", "billing_note": "Standard GP consult",
+        "procedures_note": "Throat swab, nebuliser"})
     assert r.status_code == 200, r.text
     r = client.post(f"/consultations/{c['id']}/sign", headers=h["doc"])
     assert r.status_code == 200 and "Rest and fluids." in r.json()["patient_summary"]
@@ -94,6 +95,7 @@ def test_visit_from_booking_to_medical_aid_claim(client, db_session, practice, m
     # Reception reads the notes and sends the bill to the medical aid.
     fd = client.get("/front-desk/visits", headers=h["desk"]).json()
     assert fd[0]["notes"] == "Viral URTI. Chest clear." and fd[0]["bill_to"] == "medical_aid"
+    assert fd[0]["procedures_note"] == "Throat swab, nebuliser"
     inv = fd[0]["invoice"]
     assert inv["status"] == "draft" and inv["medical_aid_estimate_cents"] == 50000
     r = client.post(f"/invoices/{inv['id']}/send-to-medical-aid", headers=h["desk"])

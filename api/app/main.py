@@ -17,6 +17,7 @@ from .routers import (
     patients,
     portal,
     results,
+    signup,
     staff,
     visits,
 )
@@ -51,8 +52,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth, staff, patients, appointments, checkin, consultations, billing, documents, results, portal,
-          visits):
+for r in (auth, staff, patients, appointments, checkin, consultations, billing, documents, results, signup,
+          portal, visits):
     app.include_router(r.router)
 
 

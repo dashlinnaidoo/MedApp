@@ -31,7 +31,8 @@ Doctor = Annotated[StaffUser, Depends(require_roles(Role.doctor))]
 
 FIELDS = ("vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan",
           "prescriptions", "follow_up", "sick_note_days", "sick_note_from", "sick_note_fitness",
-          "sick_note_show_diagnosis", "notes", "patient_summary", "bill_to", "billing_note")
+          "sick_note_show_diagnosis", "notes", "patient_summary", "bill_to", "billing_note",
+          "procedures_note")
 # Nurses prepare the patient; diagnosis, treatment and prescriptions are the doctor's.
 NURSE_FIELDS = {"vitals", "symptoms"}
 
@@ -182,7 +183,7 @@ def sign(cid: str, user: Doctor, db: DB):
     c.signed_at = datetime.now(timezone.utc)
     c.signed_by = user.id
     c.practitioner_id = c.practitioner_id or user.id
-    if not c.patient_summary.strip():
+    if not (c.patient_summary or "").strip():
         c.patient_summary = build_patient_summary(c)
     draft_from_consultation(db, c)
     if c.appointment_id:
