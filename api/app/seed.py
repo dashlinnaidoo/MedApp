@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from . import results_catalogue
 from .billing import draft_from_consultation
 from .config import get_settings
-from .db import Base, SessionLocal, engine
+from .db import Base, SessionLocal, engine, prepare_sqlite
 from .models import (
     Appointment,
     AppointmentStatus,
@@ -75,7 +75,7 @@ def wipe(db) -> None:
 
 def run(reset: bool = False) -> None:
     if engine.url.get_backend_name() == "sqlite":
-        Base.metadata.create_all(engine)
+        prepare_sqlite()
     db = SessionLocal()
     if reset:
         wipe(db)

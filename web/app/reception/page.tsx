@@ -62,6 +62,10 @@ export default function ReceptionDashboard() {
   }
 
   const clinician = me?.role === "doctor" || me?.role === "nurse";
+  const [toReview, setToReview] = useState(0);
+  useEffect(() => {
+    if (clinician) api<unknown[]>("/results/unreviewed").then((r) => setToReview(r.length)).catch(() => {});
+  }, [clinician]);
   const count = (s: string) => appointments.filter((a) => a.status === s).length;
 
   return (
@@ -82,6 +86,10 @@ export default function ReceptionDashboard() {
           <Link href="/book"><button>Book or add a walk-in</button></Link>
         </div>
         {error && <p className="alert">{error}</p>}
+        {clinician && toReview > 0 && (
+          <p className="notice"><strong>{toReview} result{toReview > 1 ? "s" : ""} to review.</strong>{" "}
+            <Link href="/results">Open results</Link></p>
+        )}
         <div className="flow" aria-label="Patient flow">
           <div><b>{count("booked") + count("confirmed")}</b><span>Still to arrive</span></div>
           <div className="waiting"><b>{count("checked_in")}</b><span>Waiting</span></div>

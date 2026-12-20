@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
-import { API_URL, api, time, type Appointment, type Staff } from "../api";
+import { Linking, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { API_URL, CLINICAL, WEB_URL, api, time, type Appointment, type Staff, type StaffResult } from "../api";
 import { Button, Header, STATUS, StatusPill, c, s } from "../ui";
 import Consultation from "./Consultation";
 import DoctorPatient from "./DoctorPatient";
@@ -14,15 +14,22 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
   const [queue, setQueue] = useState<QueueEntry[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [open, setOpen] = useState<Open>(null);
+  const [toReview, setToReview] = useState<StaffResult[]>([]);
 
   const load = useCallback(async () => {
     try {
-      const [m, a, q] = await Promise.all([
-        api<Staff>("/auth/me", {}, token),
+      const m = await api<Staff>("/auth/me", {}, token);
+      setMe(m);
+      // Billing staff don't work from the day list; they get a link to billing instead.
+      if (m.role === "billing_admin") return;
+      const [a, q] = await Promise.all([
         api<Appointment[]>("/appointments", {}, token),
         api<QueueEntry[]>("/appointments/queue", {}, token),
       ]);
-      setMe(m); setAppts(a); setQueue(q);
+      setAppts(a); setQueue(q);
+      if (CLINICAL.includes(m.role)) {
+        api<StaffResult[]>("/results/unreviewed", {}, token).then(setToReview).catch(() => {});
+      }
     } catch (e) {
       // Staff sessions time out after 30 minutes for security.
       if ((e as { status?: number }).status === 401) onSignOut();
@@ -45,8 +52,25 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
       onConsult={() => setOpen({ kind: "consult", appt: open.appt })} />;
   }
 
-  const isNurse = me?.role === "nurse";
-  const mine = isNurse ? appts : appts.filter((a) => !a.practitioner_id || a.practitioner_id === me?.id);
+  const role = me?.role ?? "";
+  const isNurse = role === "nurse";
+  const isDoctor = role === "doctor";
+  const isClinical = CLINICAL.includes(role);
+  const openWeb = (path = "") => Linking.openURL(`${WEB_URL}${path}`).catch(() => {});
+
+  if (role === "billing_admin") {
+    return (
+      <ScrollView contentContainerStyle={s.pad}>
+        <Header eyebrow="Billing" title={me?.full_name ?? ""} />
+        <Text style={s.body}>Invoices, payments, claims and cash-up are in the practice website, which works on this phone too.</Text>
+        <Button title="Open billing" onPress={() => openWeb("/billing")} />
+        <Text style={s.small}>{WEB_URL}/billing</Text>
+        <Button title="Sign out" variant="quiet" onPress={onSignOut} />
+      </ScrollView>
+    );
+  }
+
+  const mine = isDoctor ? appts.filter((a) => !a.practitioner_id || a.practitioner_id === me?.id) : appts;
   const count = (...st: string[]) => mine.filter((a) => st.includes(a.status)).length;
   const flow: [string, number][] = [
     ["Booked", count("booked", "confirmed")],
@@ -60,7 +84,7 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
     <ScrollView contentContainerStyle={s.pad}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => {
         setRefreshing(true); await load(); setRefreshing(false); }} />}>
-      <Header eyebrow={isNurse ? "Nursing" : "Consulting"} title={me?.full_name ?? "Today"}
+      <Header eyebrow={isNurse ? "Nursing" : isDoctor ? "Consulting" : role === "receptionist" ? "Reception" : "Practice"} title={me?.full_name ?? "Today"}
         subtitle={new Date().toLocaleDateString("en-ZA", { weekday: "long", day: "numeric", month: "long" })} />
 
       {/* Patient flow through the practice today: a real sequence, so it reads left to right. */}
@@ -73,6 +97,22 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
           </View>
         ))}
       </View>
+
+      {isClinical && toReview.length > 0 && (
+        <>
+          <Text style={s.h2}>Results to review</Text>
+          {toReview.map((r) => (
+            <Pressable key={r.id} accessibilityRole="button"
+              onPress={() => setOpen({ kind: "patient", appt: { id: "", patient_id: r.patient_id, practitioner_id: null,
+                starts_at: r.taken_on, consultation_type: r.title, status: "results", reference: "", patient_name: r.patient_name } })}
+              style={[s.listItem, { borderLeftColor: r.finding === "urgent" ? c.alert : r.finding === "abnormal" ? c.waiting : c.done }]}>
+              <Text style={s.bold}>{r.patient_name}</Text>
+              <Text style={s.muted}>{r.title}, {new Date(r.taken_on).toLocaleDateString("en-ZA", { day: "numeric", month: "short" })}
+                {r.finding !== "normal" ? ` (${r.finding})` : ""}</Text>
+            </Pressable>
+          ))}
+        </>
+      )}
 
       <Text style={s.h2}>Waiting room</Text>
       {queue.length === 0 && <Text style={s.muted}>Nobody is waiting. New arrivals appear here by themselves.</Text>}
@@ -88,7 +128,7 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
         </Pressable>
       ))}
 
-      <Text style={s.h2}>{isNurse ? "Today's appointments" : "My appointments today"}</Text>
+      <Text style={s.h2}>{isDoctor ? "My appointments today" : "Today's appointments"}</Text>
       {mine.length === 0 && <Text style={s.muted}>No appointments today.</Text>}
       {mine.map((a) => (
         <Pressable key={a.id} accessibilityRole="button" onPress={() => setOpen({ kind: "patient", appt: a })}
@@ -101,6 +141,8 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
         </Pressable>
       ))}
 
+      <Button title="Open the practice website" variant="secondary" onPress={() => openWeb(isClinical ? "/results" : "/reception")} />
+      <Text style={s.small}>Booking, registering patients{isClinical ? ", adding results" : ""} and billing are all there, and work on a phone.</Text>
       <Button title="Sign out" variant="quiet" onPress={onSignOut} />
     </ScrollView>
   );

@@ -1,4 +1,27 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const CONFIGURED_API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/;
+
+/**
+ * Where the API is. When the website runs on a computer in the practice and is
+ * opened from a phone or tablet on the same Wi-Fi, the API is on that same
+ * computer, so use the address the page was opened with. That keeps phones
+ * working when the computer's Wi-Fi address changes, without editing .env.local.
+ * A real (non-local) API address, as in production, is always used as given.
+ */
+function apiUrl(): string {
+  if (typeof window === "undefined") return CONFIGURED_API;
+  try {
+    const api = new URL(CONFIGURED_API);
+    const page = window.location.hostname;
+    if (LOCAL_HOST.test(api.hostname) && LOCAL_HOST.test(page) && api.hostname !== page) {
+      api.hostname = page;
+      return api.toString().replace(/\/$/, "");
+    }
+  } catch { /* fall through */ }
+  return CONFIGURED_API;
+}
+
+export const API_URL = apiUrl();
 export const PRACTICE_ID = process.env.NEXT_PUBLIC_PRACTICE_ID ?? "";
 
 export type Appointment = {
@@ -143,7 +166,7 @@ export type Result = {
   provider: string; reference: string; panel: string; values: LabValue[];
   modality: string; body_region: string; laterality: string; radiologist: string;
   report: string; impression: string; finding: "normal" | "abnormal" | "urgent"; comment: string;
-  document_id: string | null; created_at: string; reviewed_at: string | null; reviewed_by_name: string;
+  document_id: string | null; created_at: string; reviewed_at: string | null; reviewed_by_name: string; patient_name: string;
   released_at: string | null; patient_flag: string | null; patient_note: string;
 };
 

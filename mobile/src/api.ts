@@ -54,6 +54,11 @@ export async function api<T>(path: string, init: RequestInit = {}, token?: strin
   return body as T;
 }
 
+/** The practice website on the same computer as the API (it runs on port 3000). */
+export const WEB_URL = process.env.EXPO_PUBLIC_WEB_URL ?? API_URL.replace(/:\d+$/, ":3000");
+
+export const CLINICAL = ["doctor", "nurse", "system_admin"];
+
 export const time = (iso: string) =>
   new Date(iso).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit", timeZone: TIME_ZONE });
 
@@ -64,7 +69,7 @@ export type ResultValue = { code?: string; name: string; value: number; unit: st
   low: number | null; high: number | null; flag: "" | "L" | "H" | "LL" | "HH" };
 
 export type StaffResult = {
-  id: string; kind: "lab" | "radiology"; title: string; taken_on: string; provider: string;
+  id: string; patient_id: string; patient_name: string; kind: "lab" | "radiology"; title: string; taken_on: string; provider: string;
   values: ResultValue[]; impression: string; finding: "normal" | "abnormal" | "urgent"; comment: string;
   reviewed_at: string | null; released_at: string | null;
 };

@@ -86,6 +86,7 @@ export default function PatientProfile() {
           <h1>{p.first_name} {p.last_name}</h1>
           <span className="row" style={{ flex: "0 0 auto" }}>
             <Link href={`/book?patient=${p.id}`}><button>Book</button></Link>
+            {isClinician && <a href="#results"><button className="secondary">Results</button></a>}
             <Link href={`/patients/new?guardian=${p.id}`}><button className="secondary">Add dependant</button></Link>
           </span>
         </div>

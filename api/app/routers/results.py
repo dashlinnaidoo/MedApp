@@ -64,6 +64,8 @@ def _lab_finding(values: list[dict]) -> str:
 
 def to_out(db: Session, r: PatientResult) -> ResultOut:
     out = ResultOut.model_validate(r)
+    p = db.get(Patient, r.patient_id)
+    out.patient_name = f"{p.first_name} {p.last_name}" if p else ""
     if r.reviewed_by:
         reviewer = db.get(StaffUser, r.reviewed_by)
         out.reviewed_by_name = reviewer.full_name if reviewer else ""
@@ -151,6 +153,15 @@ def unreviewed(user: Clinician, db: DB):
             .where(PatientResult.practice_id == user.practice_id,
                    PatientResult.removed_at.is_(None), PatientResult.reviewed_at.is_(None))
             .order_by(PatientResult.created_at))
+    return [to_out(db, r) for r in db.scalars(stmt)]
+
+
+@router.get("/results/recent", response_model=list[ResultOut])
+def recent(user: Clinician, db: DB, limit: int = 30):
+    """The practice's latest results, newest first, for the doctor's results page."""
+    stmt = (select(PatientResult)
+            .where(PatientResult.practice_id == user.practice_id, PatientResult.removed_at.is_(None))
+            .order_by(PatientResult.created_at.desc()).limit(min(max(limit, 1), 100)))
     return [to_out(db, r) for r in db.scalars(stmt)]
 
 

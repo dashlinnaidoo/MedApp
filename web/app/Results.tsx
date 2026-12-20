@@ -56,6 +56,10 @@ export default function Results({ patient, role }: { patient: Patient; role: Rol
     load();
     api<ResultsCatalogue>("/results/catalogue").then(setCat).catch(() => {});
   }, [load]);
+  // Opened from the results inbox or a "Results" button (…#results): bring this section into view.
+  useEffect(() => {
+    if (results && window.location.hash === "#results") document.getElementById("results")?.scrollIntoView({ block: "start" });
+  }, [results]);
 
   const shown = (results ?? []).filter((r) => r.kind === tab);
   const unreviewed = (results ?? []).filter((r) => !r.reviewed_at).length;

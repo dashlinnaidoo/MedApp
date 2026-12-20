@@ -8,7 +8,7 @@ import { Button, Field, Header, Pick, Section, StatusPill, c, s } from "../ui";
 type Me = Patient & { mobile_number: string | null; email: string | null; contact_channel: string;
   medical_aid_plan: string | null; dependant_code: string | null };
 type Practitioner = { id: string; full_name: string };
-type View_ = "home" | "book" | "details" | "documents" | "results";
+type View_ = "home" | "book" | "details" | "documents" | "scan-card" | "results";
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-ZA", {
   weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: TIME_ZONE });
@@ -47,7 +47,10 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
 
   if (view === "book") return <Book token={token} people={people} onDone={() => { setView("home"); load(); }} />;
   if (view === "results") return <Results token={token} onDone={() => setView("home")} />;
-  if (view === "documents" && me) return <Documents token={token} people={people} onDone={() => setView("home")} />;
+  if ((view === "documents" || view === "scan-card") && me) {
+    return <Documents token={token} people={people} startScan={view === "scan-card" ? "medical_aid_card" : null}
+      onDone={() => setView("home")} />;
+  }
   if (view === "details" && me) return <Details token={token} me={me} onDone={() => { setView("home"); load(); }} />;
   if (!me) return <ActivityIndicator style={{ flex: 1 }} size="large" color={c.jacaranda} />;
 
@@ -74,6 +77,7 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
         </Section>
       )}
       <Button title="Book an appointment" onPress={() => setView("book")} />
+      <Button title="Scan my medical aid card" variant="secondary" onPress={() => setView("scan-card")} />
 
       {upcoming.length > 0 && <Text style={s.h2}>Upcoming</Text>}
       {upcoming.map((a) => (
@@ -332,9 +336,11 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
   );
 }
 
-function Documents({ token, people, onDone }: { token: string; people: Patient[]; onDone: () => void }) {
+function Documents({ token, people, onDone, startScan = null }: {
+  token: string; people: Patient[]; onDone: () => void; startScan?: DocKind | null;
+}) {
   const [docs, setDocs] = useState<Doc[] | null>(null);
-  const [scanning, setScanning] = useState<DocKind | null>(null);
+  const [scanning, setScanning] = useState<DocKind | null>(startScan);
   const [error, setError] = useState("");
 
   const load = useCallback(() => {

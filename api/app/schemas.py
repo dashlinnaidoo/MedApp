@@ -495,6 +495,7 @@ class ResultOut(ORM):
     created_at: datetime
     reviewed_at: datetime | None
     reviewed_by_name: str = ""
+    patient_name: str = ""
     released_at: datetime | None
     patient_flag: str | None
     patient_note: str
