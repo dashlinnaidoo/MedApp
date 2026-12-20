@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { TIME_ZONE, api, type Appointment, type Patient } from "../api";
+import { DocCard, KIND, KINDS, ScanForm, uploadDoc, type Doc, type DocKind } from "../documents";
 import { Button, Field, Header, Section, StatusPill, c, s } from "../ui";
 
 type Me = Patient & { mobile_number: string | null; email: string | null; contact_channel: string;
   medical_aid_plan: string | null; dependant_code: string | null };
 type Practitioner = { id: string; full_name: string };
-type View_ = "home" | "book" | "details";
+type View_ = "home" | "book" | "details" | "documents";
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-ZA", {
   weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: TIME_ZONE });
@@ -42,6 +43,7 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
 
   if (view === "book") return <Book token={token} people={people} onDone={() => { setView("home"); load(); }} />;
+  if (view === "documents" && me) return <Documents token={token} people={people} onDone={() => setView("home")} />;
   if (view === "details" && me) return <Details token={token} me={me} onDone={() => { setView("home"); load(); }} />;
   if (!me) return <ActivityIndicator style={{ flex: 1 }} size="large" color={c.jacaranda} />;
 
@@ -104,6 +106,12 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
           </Section>
         </>
       )}
+
+      <Text style={s.h2}>Documents</Text>
+      <Section>
+        <Text style={s.body}>Scan your medical aid card, prescriptions and sick notes. Send a sick note to your employer straight from here.</Text>
+        <Button title="My documents" variant="secondary" onPress={() => setView("documents")} />
+      </Section>
 
       <Text style={s.h2}>Your details</Text>
       <Section>
@@ -261,6 +269,59 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
         ))}
       </View>
       {!!error && <Text style={s.error}>{error}</Text>}
+      <Button title="Back" variant="quiet" onPress={onDone} />
+    </ScrollView>
+  );
+}
+
+function Documents({ token, people, onDone }: { token: string; people: Patient[]; onDone: () => void }) {
+  const [docs, setDocs] = useState<Doc[] | null>(null);
+  const [scanning, setScanning] = useState<DocKind | null>(null);
+  const [error, setError] = useState("");
+
+  const load = useCallback(() => {
+    api<Doc[]>("/portal/documents", {}, token).then(setDocs).catch((e) => setError(e.message));
+  }, [token]);
+  useEffect(() => { load(); }, [load]);
+
+  const nameOf = (id: string) => (people.length > 1 ? people.find((p) => p.id === id)?.first_name : undefined);
+
+  if (scanning) {
+    return (
+      <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
+        <Header title={KIND[scanning].scan} />
+        <ScanForm kind={scanning} people={people} onSave={uploadDoc("/portal/documents", token)}
+          onDone={() => { setScanning(null); load(); }} />
+      </ScrollView>
+    );
+  }
+
+  return (
+    <ScrollView contentContainerStyle={s.pad}>
+      <Header title="My documents" subtitle="Only you and your practice can see these." />
+      {KINDS.map((k) => <Button key={k} title={KIND[k].scan} variant="secondary" onPress={() => setScanning(k)} />)}
+      {!!error && <Text style={s.error}>{error}</Text>}
+      {docs === null && !error && <ActivityIndicator color={c.jacaranda} />}
+      {KINDS.map((k) => {
+        const list = (docs ?? []).filter((d) => d.kind === k);
+        if (!list.length) return null;
+        return (
+          <View key={k} style={{ gap: 10 }}>
+            <Text style={s.h2}>{KIND[k].label}{list.length > 1 ? "s" : ""}</Text>
+            {list.map((d) => (
+              <DocCard key={d.id} doc={d} token={token} filePath={`/portal/documents/${d.id}/file`}
+                owner={nameOf(d.patient_id)}
+                onRemove={d.added_by_patient
+                  ? async () => {
+                    try { await api(`/portal/documents/${d.id}/remove`, { method: "POST" }, token); load(); }
+                    catch (e) { setError((e as Error).message); }
+                  }
+                  : undefined} />
+            ))}
+          </View>
+        );
+      })}
+      {docs?.length === 0 && <Text style={s.muted}>Nothing scanned yet.</Text>}
       <Button title="Back" variant="quiet" onPress={onDone} />
     </ScrollView>
   );

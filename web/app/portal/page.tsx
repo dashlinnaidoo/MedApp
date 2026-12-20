@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Documents from "../Documents";
 import Pill from "../Pill";
 import {
   PRACTICE_ID, TIME_ZONE, api, formatDate, formatTime, rands,
@@ -18,7 +19,7 @@ function dayKey(d: Date) {
 
 export default function Portal() {
   const [token, setTok] = useState<string | null>(null);
-  const [tab, setTab] = useState<"home" | "book" | "details">("home");
+  const [tab, setTab] = useState<"home" | "book" | "documents" | "details">("home");
 
   useEffect(() => { setTok(sessionStorage.getItem(KEY)); }, []);
   const signOut = () => { sessionStorage.removeItem(KEY); setTok(null); };
@@ -32,12 +33,13 @@ export default function Portal() {
         <a href="#" onClick={(e) => { e.preventDefault(); signOut(); }}>Sign out</a>
       </div>
       <div className="chips" role="tablist" style={{ marginBottom: "1.25rem" }}>
-        {([["home", "My visits"], ["book", "Book a visit"], ["details", "My details"]] as const).map(([k, t]) => (
+        {([["home", "My visits"], ["book", "Book a visit"], ["documents", "My documents"], ["details", "My details"]] as const).map(([k, t]) => (
           <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{t}</button>
         ))}
       </div>
       {tab === "home" && <Home token={token} onExpired={signOut} onBook={() => setTab("book")} />}
       {tab === "book" && <Book token={token} onBooked={() => setTab("home")} />}
+      {tab === "documents" && <MyDocuments token={token} />}
       {tab === "details" && <Details token={token} />}
     </main>
   );
@@ -311,5 +313,24 @@ function Details({ token }: { token: string }) {
       {msg && <p className="ok">{msg}</p>}
       <p><button type="submit">Save my details</button></p>
     </form>
+  );
+}
+
+function MyDocuments({ token }: { token: string }) {
+  const [people, setPeople] = useState<Patient[] | null>(null);
+  useEffect(() => {
+    Promise.all([api<Patient>("/portal/me", {}, token), api<Patient[]>("/portal/me/family", {}, token)])
+      .then(([me, fam]) => setPeople([me, ...fam])).catch(() => setPeople([]));
+  }, [token]);
+  if (!people) return <p className="muted">Loading…</p>;
+  return (
+    <>
+      <p className="muted">Scan your medical aid card, prescriptions and sick notes, or download a copy of a sick
+        note for your employer. Only you and the practice can see these.</p>
+      <Documents token={token} people={people} title="My documents" paths={{
+        list: "/portal/documents", upload: "/portal/documents",
+        file: (d) => `/portal/documents/${d}/file`, remove: (d) => `/portal/documents/${d}/remove`,
+      }} />
+    </>
   );
 }

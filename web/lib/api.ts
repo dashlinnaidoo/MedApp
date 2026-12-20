@@ -50,8 +50,30 @@ export async function api<T>(path: string, init: RequestInit = {}, token = getTo
     const body = await res.json().catch(() => ({}));
     throw new Error(typeof body.detail === "string" ? body.detail : `Request failed (${res.status})`);
   }
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
+
+/** Fetches a file (e.g. a scanned document) with the sign-in token and returns it as a Blob. */
+export async function apiBlob(path: string, token = getToken()): Promise<Blob> {
+  const res = await fetch(`${API_URL}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(typeof body.detail === "string" ? body.detail : `Request failed (${res.status})`);
+  }
+  return res.blob();
+}
+
+export type DocKind = "medical_aid_card" | "prescription" | "sick_note";
+
+export type PatientDocument = {
+  id: string; patient_id: string; kind: DocKind; title: string; note: string;
+  issued_on: string | null; covers_from: string | null; covers_to: string | null;
+  content_type: string; size_bytes: number; uploaded_by_name: string; added_by_patient: boolean;
+  created_at: string; can_open: boolean;
+};
 
 // Show times in the practice's time zone, whatever the computer is set to.
 export const TIME_ZONE = process.env.NEXT_PUBLIC_TIME_ZONE ?? "Africa/Johannesburg";

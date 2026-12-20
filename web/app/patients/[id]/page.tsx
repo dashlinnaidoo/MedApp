@@ -4,6 +4,7 @@ import Pill from "../../Pill";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import Documents from "../../Documents";
 import StaffNav from "../../StaffNav";
 import {
   CASHIER, CLINICAL, api, formatDate, formatTime, label, rands,
@@ -97,6 +98,11 @@ export default function PatientProfile() {
               onClick={() => { save({ allergies: [...p.allergies, allergy] }); setAllergy(""); }}>Add allergy</button>
           </div>
         </section>
+
+        <Documents staff paths={{
+          list: `/patients/${p.id}/documents`, upload: `/patients/${p.id}/documents`,
+          file: (d) => `/documents/${d}/file`, remove: (d) => `/documents/${d}/remove`,
+        }} />
 
         {family.length > 0 && (
           <section className="card"><h2>Dependants</h2>

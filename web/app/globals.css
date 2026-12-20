@@ -148,3 +148,15 @@ tr.stripe.s-completed, tr.stripe.s-cancelled, tr.stripe.s-no_show { color: var(-
   .printable { border: 0; margin: 0; }
 }
 .row .row > * { flex: 0 0 auto; }
+
+/* Scanned documents: medical aid cards, prescriptions, sick notes. */
+.docs { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); margin-top: 0.75rem; }
+.doc { border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem; display: flex; flex-direction: column; gap: 0.35rem; }
+.doc .thumb { aspect-ratio: 1.58; background: var(--paper); border-radius: 6px; display: flex; align-items: center;
+  justify-content: center; overflow: hidden; color: var(--muted); font-weight: 700; border: 0; padding: 0; cursor: pointer; }
+.doc .thumb:hover { background: var(--paper); outline: 2px solid var(--jacaranda-tint); }
+.doc .thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.doc .thumb.locked { cursor: default; font-weight: 400; font-size: 0.9rem; padding: 0.5rem; text-align: center; }
+.doc small { color: var(--muted); }
+.scan-box { background: var(--paper); border-radius: 8px; padding: 1rem; margin-top: 0.75rem; }
+.scan-box img.preview { max-width: 100%; max-height: 280px; border-radius: 6px; display: block; margin-top: 0.75rem; }

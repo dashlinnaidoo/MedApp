@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import audit
+from .. import documents as docs
 from ..billing import to_out
 from ..config import get_settings
 from ..db import get_db
@@ -28,6 +29,7 @@ from ..models import (
     InvoiceStatus,
     Patient,
     PatientDevice,
+    PatientDocument,
     PatientLoginCode,
     Practice,
     Role,
@@ -40,17 +42,20 @@ from ..schemas import (
     AppointmentOut,
     CodeRequestOut,
     DeviceIn,
+    DocumentOut,
     OtpRequestIn,
     OtpVerifyIn,
     PatientBookingIn,
     PatientIn,
     PatientOut,
     PatientUpdate,
+    PortalDocumentIn,
     PractitionerOut,
     StatementOut,
     TokenOut,
 )
 from .appointments import create_appointment
+from .documents import file_response
 
 router = APIRouter(prefix="/portal", tags=["patient portal"])
 DB = Annotated[Session, Depends(get_db)]
@@ -285,3 +290,55 @@ def remove_device(body: DeviceIn, patient: Me, db: DB):
     if dev:
         db.delete(dev)
         db.commit()
+
+
+# --- scanned documents ----------------------------------------------------
+# Patients see every document in their own file and their dependants' files,
+# so they can share a sick note with an employer or show a script at a pharmacy.
+
+
+@router.get("/documents", response_model=list[DocumentOut])
+def my_documents(patient: Me, db: DB):
+    return [docs.to_out(d) for d in docs.active_for(db, _allowed_patient_ids(db, patient))]
+
+
+@router.post("/documents", response_model=DocumentOut, status_code=201)
+def scan_my_document(body: PortalDocumentIn, patient: Me, db: DB):
+    """Patients photograph their medical aid card, a script or a sick note from another doctor."""
+    target_id = body.for_patient_id or patient.id
+    if target_id not in _allowed_patient_ids(db, patient):
+        raise HTTPException(403, "You can only add documents for yourself or your dependants")
+    doc = docs.build(body, practice_id=patient.practice_id, patient_id=target_id,
+                     actor=f"patient:{patient.id}",
+                     actor_name=f"{patient.first_name} {patient.last_name} (patient)")
+    db.add(doc)
+    db.flush()
+    audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}", action="create",
+                 entity="document", entity_id=doc.id, detail={"kind": doc.kind.value})
+    db.commit()
+    return docs.to_out(doc)
+
+
+@router.get("/documents/{document_id}/file")
+def open_my_document(document_id: str, patient: Me, db: DB):
+    doc = db.get(PatientDocument, document_id)
+    if doc is None or doc.removed_at is not None or doc.patient_id not in _allowed_patient_ids(db, patient):
+        raise HTTPException(404, "Document not found")
+    audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}", action="view",
+                 entity="document", entity_id=doc.id)
+    db.commit()
+    return file_response(doc, db.get(Patient, doc.patient_id))
+
+
+@router.post("/documents/{document_id}/remove", status_code=204)
+def remove_my_document(document_id: str, patient: Me, db: DB):
+    """Patients can take back a photo they added themselves, e.g. a blurry one."""
+    doc = db.get(PatientDocument, document_id)
+    if doc is None or doc.removed_at is not None or doc.patient_id not in _allowed_patient_ids(db, patient):
+        raise HTTPException(404, "Document not found")
+    if doc.uploaded_by != f"patient:{patient.id}":
+        raise HTTPException(403, "Only the practice can remove documents it scanned")
+    docs.mark_removed(doc, f"patient:{patient.id}", "Removed by patient")
+    audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}", action="remove",
+                 entity="document", entity_id=doc.id)
+    db.commit()

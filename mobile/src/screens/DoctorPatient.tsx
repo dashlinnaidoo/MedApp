@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { api, type Appointment, type Patient } from "../api";
+import { DocCard, ScanForm, uploadDoc, type Doc } from "../documents";
 import { Button, Header, Section, StatusPill, c, s } from "../ui";
 
 type Consultation = {
@@ -24,6 +25,15 @@ export default function DoctorPatient({ token, appointment, role, onBack, onCons
   const [history, setHistory] = useState<Consultation[]>([]);
   const [status, setStatus] = useState(appointment.status);
   const [error, setError] = useState("");
+  const [docs, setDocs] = useState<Doc[]>([]);
+  const [scanning, setScanning] = useState(false);
+
+  const loadDocs = () =>
+    api<Doc[]>(`/patients/${appointment.patient_id}/documents`, {}, token).then(setDocs).catch(() => {});
+
+  useEffect(() => {
+    loadDocs();
+  }, [appointment.patient_id, token]);
 
   useEffect(() => {
     api<Patient>(`/patients/${appointment.patient_id}`, {}, token).then(setP).catch((e) => setError(e.message));
@@ -40,6 +50,16 @@ export default function DoctorPatient({ token, appointment, role, onBack, onCons
   const isNurse = role === "nurse";
   const notStarted = ["booked", "confirmed"].includes(status);
   const canConsult = !["completed", "cancelled", "no_show"].includes(status) || history.some((h) => h.status === "draft");
+
+  if (scanning) {
+    return (
+      <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
+        <Header title="Scan a document" subtitle={p ? `For ${p.first_name} ${p.last_name}` : undefined} />
+        <ScanForm kind="prescription" onSave={uploadDoc(`/patients/${appointment.patient_id}/documents`, token)}
+          onDone={() => { setScanning(false); loadDocs(); }} />
+      </ScrollView>
+    );
+  }
 
   return (
     <ScrollView contentContainerStyle={s.pad}>
@@ -59,6 +79,11 @@ export default function DoctorPatient({ token, appointment, role, onBack, onCons
       {canConsult && (
         <Button title={isNurse ? "Record vitals" : "Open consultation"} onPress={onConsult} />
       )}
+
+      <Text style={s.h2}>Scanned documents</Text>
+      {docs.length === 0 && <Text style={s.muted}>No medical aid card, outside prescriptions or sick notes scanned yet.</Text>}
+      {docs.map((d) => <DocCard key={d.id} doc={d} token={token} filePath={`/documents/${d.id}/file`} />)}
+      <Button title="Scan a document" variant="secondary" onPress={() => setScanning(true)} />
 
       <Text style={s.h2}>Previous visits</Text>
       {history.length === 0 && <Text style={s.muted}>This is the patient&apos;s first visit.</Text>}

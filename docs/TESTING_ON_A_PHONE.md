@@ -57,6 +57,13 @@ A QR code appears in the terminal.
    prescriptions, sick note days, follow-up and billing items, then signs. A nurse records vitals
    and symptoms. Signing sends a draft invoice to billing.
 
+**Scanning documents.** As a patient, tap **My documents** and scan your medical aid card (front,
+then back), a prescription or a sick note. The phone asks for camera access the first time, then
+lets you crop the photo so it reads like a scan. **Send a copy** on a sick note opens the phone's
+share sheet (WhatsApp, email and so on), which is how a patient sends it to their employer. As a
+doctor or nurse, open a patient and use **Scan a document**. Camera, cropping and sharing all work
+in Expo Go.
+
 To switch between patient and doctor, sign out; the app goes back to the first screen.
 
 ### How the sign-in code notification works
