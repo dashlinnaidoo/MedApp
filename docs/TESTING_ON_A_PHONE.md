@@ -89,7 +89,7 @@ Code changes reload on the phone automatically when you save.
 
 | Problem | Fix |
 |---|---|
-| Phone can't open `/health` | Check both devices are on the same Wi-Fi. Allow Python through Windows Firewall (Windows Security → Firewall → Allow an app). Some office or guest Wi-Fi blocks devices from seeing each other; use your phone's hotspot instead. |
+| Phone app says "Failed to connect to 192.168.x.x:8000", or the phone can't open `/health` | `start-all.bat` now writes this computer's current Wi-Fi address into `mobile\.env` every time, so close everything and run it again. Run `scripts\allow-phone-access.bat` once to let phones through Windows Firewall. Check both devices are on the same Wi-Fi. Some office or guest Wi-Fi blocks devices from seeing each other; use your phone's hotspot instead. |
 | QR code doesn't connect | Run `npx expo start --tunnel`. The API still needs to be reachable as above. |
 | Expo Go says the project's SDK version isn't supported | Update Expo Go from the store. If it still doesn't match, make a development build: `npx eas-cli build --profile development --platform android` and install that instead. |
 | "Code is wrong or has expired" | Use the newest code in the API window. Codes last 10 minutes and lock after 5 wrong tries. |

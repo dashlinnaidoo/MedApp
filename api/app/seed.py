@@ -39,6 +39,7 @@ from .routers.consultations import build_patient_summary
 from .security import hash_password
 from .services import new_reference
 
+# Short on purpose, for demos only. Real staff accounts need 10+ characters.
 DEMO_PASSWORD = "1234"
 # Fixed id so the web and mobile .env.example files work without editing.
 DEMO_PRACTICE_ID = "00000000-0000-4000-8000-000000000001"
@@ -81,7 +82,12 @@ def run(reset: bool = False) -> None:
     if reset:
         wipe(db)
     elif db.query(Practice).first():
-        print("Already seeded. Run `python -m app.seed --reset` to start again.")
+        # Keep the data, but bring the demo logins' password up to date.
+        for u in db.query(StaffUser).filter(StaffUser.email.like("%@demo.test")):
+            u.password_hash = hash_password(DEMO_PASSWORD)
+        db.commit()
+        print(f"Already seeded. Demo staff passwords set to {DEMO_PASSWORD}.")
+        print("Run `python -m app.seed --reset` to start again.")
         return
 
     practice = Practice(id=DEMO_PRACTICE_ID, name="Jacaranda Family Practice", bhf_practice_number="0000000",
