@@ -60,6 +60,7 @@ export default function PatientProfile() {
 
   const isClinician = !!me && CLINICAL.includes(me.role);
   const isCashier = !!me && CASHIER.includes(me.role);
+  const canVerify = !!me && ["receptionist", "billing_admin", "practice_manager", "system_admin"].includes(me.role);
 
   useEffect(() => {
     if (!me) return;
@@ -75,6 +76,13 @@ export default function PatientProfile() {
     try {
       setP(await api<Patient>(`/patients/${id}`, { method: "PATCH", body: JSON.stringify(changes) }));
       setEdit(null);
+    } catch (e) { setError((e as Error).message); }
+  }
+
+  async function verify(verified: boolean) {
+    setError("");
+    try {
+      setP(await api<Patient>(`/patients/${id}/medical-aid/verify`, { method: "POST", body: JSON.stringify({ verified }) }));
     } catch (e) { setError((e as Error).message); }
   }
 
@@ -99,6 +107,18 @@ export default function PatientProfile() {
           <h2>Details</h2>
           <p>Born {formatDate(p.date_of_birth)}. ID number {p.id_number ?? "not captured"}.
             Contact by <Pill s={p.contact_channel} /></p>
+          <div id="medical-aid" className={p.medical_aid_verified_at ? "ok" : p.medical_aid_number ? "notice" : "muted"}>
+            {p.medical_aid_verified_at ? (
+              <>Medical aid verified by {p.medical_aid_verified_by} on {formatDate(p.medical_aid_verified_at)}.{" "}
+                {canVerify && <a href="#" onClick={(e) => { e.preventDefault(); verify(false); }}>Undo</a>}</>
+            ) : p.medical_aid_number ? (
+              <span className="row" style={{ alignItems: "center" }}>
+                <span style={{ flex: "1 1 260px" }}><strong>Medical aid not verified yet.</strong> Compare the scheme, plan, member number and
+                  dependant code with the card photo under Scanned documents below{canVerify ? ", then verify" : ""}.</span>
+                {canVerify && <button className="small" style={{ flex: "0 0 auto" }} onClick={() => verify(true)}>Details match the card: verify</button>}
+              </span>
+            ) : "No medical aid on file. Scan the card with Edit details, or treat as a private patient."}
+          </div>
           {!edit ? (
             <>
               <table><tbody>

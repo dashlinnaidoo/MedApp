@@ -35,10 +35,11 @@ from .models import (
     StaffUser,
     Tariff,
 )
+from .routers.consultations import build_patient_summary
 from .security import hash_password
 from .services import new_reference
 
-DEMO_PASSWORD = "demo-password-123"
+DEMO_PASSWORD = "1234"
 # Fixed id so the web and mobile .env.example files work without editing.
 DEMO_PRACTICE_ID = "00000000-0000-4000-8000-000000000001"
 
@@ -148,6 +149,12 @@ def run(reset: bool = False) -> None:
                      contact_channel=ContactChannel.in_person, registered_by_staff=True,
                      address="12 Kerk Street, Pretoria")
 
+    # Reception has checked these medical aids against the card. Joseph's still
+    # needs checking, so he shows in "Medical aid to verify" on the reception screen.
+    for p in (sarah, lily, maria):
+        p.medical_aid_verified_at = datetime.now(timezone.utc)
+        p.medical_aid_verified_by = "Thandi Mokoena"
+
     tz = ZoneInfo(get_settings().practice_timezone)
     today = datetime.now(tz).date()
 
@@ -163,13 +170,16 @@ def run(reset: bool = False) -> None:
         return a
 
     def consult(p, doctor, appt, when, *, symptoms, diagnoses, procedures, vitals,
-                rx=(), plan="", follow_up="", sick_days=None):
+                rx=(), plan="", follow_up="", sick_days=None, notes="", bill_to=None, billing_note=""):
         c = Consultation(practice_id=pid, patient_id=p.id, appointment_id=appt.id if appt else None,
                          practitioner_id=doctor.id, status=ConsultationStatus.signed,
                          vitals=vitals, symptoms=symptoms, examination="", diagnoses=diagnoses,
                          procedures=procedures, prescriptions=list(rx), treatment_plan=plan,
                          follow_up=follow_up, sick_note_days=sick_days, signed_at=when,
-                         signed_by=doctor.id, created_at=when)
+                         signed_by=doctor.id, created_at=when, notes=notes,
+                         bill_to=bill_to or ("medical_aid" if p.medical_aid_number else "private"),
+                         billing_note=billing_note)
+        c.patient_summary = build_patient_summary(c)
         db.add(c)
         db.flush()
         db.add(ConsultationVersion(consultation_id=c.id, version=1, edited_by=doctor.id,
@@ -256,17 +266,28 @@ def run(reset: bool = False) -> None:
     _, inv = consult(maria, dr1, a, _local(today, 8, 20), symptoms="Asthma review, well controlled",
                      diagnoses=[{"code": "J45.9", "description": "Asthma, unspecified"}],
                      procedures=[{"code": "0191", "description": "GP consultation, level 2", "quantity": 1}],
-                     vitals={"pulse": 80, "spo2": 98}, follow_up="6 months")
+                     vitals={"pulse": 80, "spo2": 98}, follow_up="6 months",
+                     notes="Well controlled on budesonide. No night symptoms. Inhaler technique good.")
     approve(inv, _local(today, 8, 30), paid_cents=62000, method=PaymentMethod.card)
 
     a = visit(nomsa, dr1, _local(today, 8, 30), AppointmentStatus.completed, src=BookingSource.patient_app)
     consult(nomsa, dr1, a, _local(today, 8, 45), symptoms="Headache and runny nose",
             diagnoses=[{"code": "J06.9", "description": "Acute upper respiratory infection, unspecified"}],
             procedures=[{"code": "0190", "description": "GP consultation, level 1", "quantity": 1}],
-            vitals={"temperature_c": 37.6}, sick_days=1)  # invoice left as a draft for billing to approve
+            vitals={"temperature_c": 37.6}, sick_days=1, plan="Rest, fluids and paracetamol for the headache.",
+            notes="Viral URTI. Throat mildly red, chest clear. No antibiotics needed.",
+            billing_note="Private patient, pays at the desk.")  # invoice left as a draft for reception
 
-    visit(sarah, dr1, _local(today, 9), AppointmentStatus.checked_in, src=BookingSource.patient_app)
-    visit(joseph, dr1, _local(today, 9, 15), AppointmentStatus.with_nurse, ctype="Chronic review")
+    # Sarah hasn't arrived yet, so she can check in from the phone app.
+    visit(sarah, dr1, _local(today, 9), AppointmentStatus.booked, src=BookingSource.patient_app)
+    # Joseph has seen the nurse; his vitals are waiting for the doctor.
+    a = visit(joseph, dr1, _local(today, 9, 15), AppointmentStatus.ready_for_doctor, ctype="Chronic review")
+    a.called_at, a.called_to, a.called_by_name = _local(today, 9, 20), "nurse", "Sister Anna van Wyk"
+    a.called_room = "the nurse's room"
+    db.add(Consultation(practice_id=pid, patient_id=joseph.id, appointment_id=a.id, practitioner_id=dr1.id,
+                        vitals={"bp_systolic": 152, "bp_diastolic": 94, "pulse": 76, "glucose_mmol": 7.9,
+                                "weight_kg": 81}, symptoms="Chronic review. Some dizziness when standing.",
+                        created_at=_local(today, 9, 22)))
     visit(thabo, dr2, _local(today, 9, 20), AppointmentStatus.checked_in, ctype="Follow-up")
     visit(pieter, dr2, _local(today, 10), AppointmentStatus.booked, src=BookingSource.phone_call)
     visit(lily, dr1, _local(today, 11), AppointmentStatus.booked, src=BookingSource.patient_app)

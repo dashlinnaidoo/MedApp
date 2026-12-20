@@ -75,7 +75,7 @@ def check_dates(body: DocumentIn) -> None:
 
 
 def build(body: DocumentIn, *, practice_id: str, patient_id: str, actor: str,
-          actor_name: str) -> PatientDocument:
+          actor_name: str, consultation_id: str | None = None) -> PatientDocument:
     check_dates(body)
     data, mime = decode(body)
     sick = body.kind == DocumentKind.sick_note
@@ -84,7 +84,7 @@ def build(body: DocumentIn, *, practice_id: str, patient_id: str, actor: str,
         title=body.title.strip(), note=body.note.strip(), issued_on=body.issued_on,
         covers_from=body.covers_from if sick else None, covers_to=body.covers_to if sick else None,
         content_type=mime, size_bytes=len(data), content=data,
-        uploaded_by=actor, uploaded_by_name=actor_name,
+        uploaded_by=actor, uploaded_by_name=actor_name, consultation_id=consultation_id,
     )
 
 

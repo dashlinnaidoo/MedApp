@@ -103,3 +103,16 @@ export async function getPushToken(): Promise<string | null> {
     return null;
   }
 }
+
+/** Show a notification on this phone now, e.g. "It's your turn" while the app
+ *  is open. Never throws. */
+export async function showNotification(title: string, body: string): Promise<boolean> {
+  try {
+    if (!(await ensureNotificationPermission())) return false;
+    await Notifications.scheduleNotificationAsync({ content: { title, body }, trigger: null });
+    return true;
+  } catch (e) {
+    console.warn("Couldn't show the notification", e);
+    return false;
+  }
+}

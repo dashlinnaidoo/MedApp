@@ -22,15 +22,20 @@ def account_holder(db: Session, patient: Patient) -> Patient:
     return db.get(Patient, patient.guardian_patient_id) if patient.guardian_patient_id else patient
 
 
-def draft_from_consultation(db: Session, c: Consultation) -> Invoice:
+def draft_from_consultation(db: Session, c: Consultation) -> Invoice | None:
     """Build (or rebuild) the draft invoice for a consultation.
 
     Clinical codes are copied as recorded. They are never changed to get a
-    claim paid (spec 4.5).
+    claim paid (spec 4.5). When the doctor marks the visit "no charge", there
+    is no invoice.
     """
     inv = db.scalar(select(Invoice).where(Invoice.consultation_id == c.id))
     if inv is not None and inv.status != InvoiceStatus.draft:
         return inv
+    if c.bill_to == "no_charge":
+        if inv is not None:
+            db.delete(inv)
+        return None
     patient = db.get(Patient, c.patient_id)
     if inv is None:
         inv = Invoice(practice_id=c.practice_id, patient_id=c.patient_id,
@@ -49,7 +54,11 @@ def draft_from_consultation(db: Session, c: Consultation) -> Invoice:
     # the full amount for members and nothing for private patients. Staff can
     # adjust this estimate on the invoice.
     total = sum(line.quantity * line.unit_cents for line in inv.lines)
-    inv.medical_aid_estimate_cents = total if patient.medical_aid_number else 0
+    # The doctor can say the patient pays privately (e.g. not covered, or the
+    # patient asked not to claim).
+    member = patient.medical_aid_number or account_holder(db, patient).medical_aid_number
+    claim = bool(member) and c.bill_to != "private"
+    inv.medical_aid_estimate_cents = total if claim else 0
     return inv
 
 

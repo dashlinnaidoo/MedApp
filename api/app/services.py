@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .models import Appointment, AppointmentStatus, Patient
 
-WAITING = (AppointmentStatus.checked_in, AppointmentStatus.with_nurse)
+WAITING = (AppointmentStatus.checked_in, AppointmentStatus.with_nurse, AppointmentStatus.ready_for_doctor)
 _REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I confusion
 
 

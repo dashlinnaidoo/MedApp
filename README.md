@@ -16,6 +16,28 @@ Phase 2 adds.
 | `design-system/` | Design tokens and rules from UI UX Pro Max ([MASTER.md](design-system/mediflow-practice/MASTER.md)) | |
 | `docs/` | [Technology choices](docs/ARCHITECTURE.md), [testing on a phone](docs/TESTING_ON_A_PHONE.md), [launch plan](docs/LAUNCH.md) | |
 
+## A visit, step by step
+
+1. **Before the visit.** The patient's medical aid card photo (scanned when they sign up or update their details)
+   appears in reception's **Medical aid to verify** list. Reception checks the details against the photo and presses
+   Verify. Changing any medical aid detail later clears the check.
+2. **Reminders.** The patient gets a reminder a week before and a day before, each with an "add to calendar" link
+   (the calendar file also sets its own alerts a day and two hours before). Run `python -m app.jobs reminders`
+   every 15 minutes, e.g. from Windows Task Scheduler.
+3. **Arriving.** The patient presses **I'm here** in the app or patient website, or checks in at reception or the kiosk.
+4. **The nurse.** On the waiting room list, the nurse presses **Call in**. The patient's phone shows "It's your turn,
+   please go to Room 2". The nurse records vitals and presses **Vitals done: send to the doctor**. The patient
+   shows as **Ready for doctor** on every screen.
+5. **The doctor.** The doctor presses **Call in**, then **Consult**, and sees the nurse's vitals, recent results and
+   scans. The doctor writes the consultation notes, diagnosis and treatment, chooses how to bill (medical aid,
+   patient pays, or no charge, with a note for reception), and scans the paper prescription and sick note into
+   **Scans from this visit**.
+6. **Sign and finish.** The patient gets a message that their visit summary is ready, and reads it in the app or
+   patient website. The doctor can write the summary or let it be made from the visit.
+7. **Billing.** Reception's **Seen today: notes and billing** list shows the doctor's notes and billing instructions.
+   Reception presses **Send to medical aid** (or **Bill the patient**). Until a claims switch is connected, sending
+   marks the claim as submitted for tracking on the Billing page.
+
 ## What it does
 
 **Reception**
@@ -114,7 +136,7 @@ npm install
 npm run dev
 ```
 Open http://localhost:3000 and sign in. The full list of demo logins, and what to try with each,
-is in [docs/DEMO_LOGINS.md](docs/DEMO_LOGINS.md). Every staff account uses the password `demo-password-123`:
+is in [docs/DEMO_LOGINS.md](docs/DEMO_LOGINS.md). Every staff account uses the password `1234`:
 
 | Role | Email | Name |
 |---|---|---|

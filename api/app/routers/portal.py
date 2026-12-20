@@ -26,6 +26,8 @@ from ..models import (
     Appointment,
     AppointmentStatus,
     BookingSource,
+    Consultation,
+    ConsultationStatus,
     DocumentKind,
     Invoice,
     InvoiceStatus,
@@ -40,6 +42,7 @@ from ..models import (
 )
 from ..notifications import send_push, send_sms
 from ..phone import normalise_za_mobile
+from ..realtime import hub
 from ..scheduling import is_open, open_slots
 from ..schemas import (
     AppointmentOut,
@@ -56,12 +59,16 @@ from ..schemas import (
     PatientUpdate,
     PortalDocumentIn,
     PortalResultOut,
+    PortalVisitOut,
     PractitionerOut,
+    SelfCheckInOut,
     StatementOut,
     TokenOut,
 )
+from ..services import day_bounds, estimate_wait, waiting_queue
 from .appointments import create_appointment
 from .documents import file_response
+from .patients import apply_changes
 
 router = APIRouter(prefix="/portal", tags=["patient portal"])
 DB = Annotated[Session, Depends(get_db)]
@@ -235,6 +242,53 @@ def cancel(appointment_id: str, patient: Me, db: DB):
     return appt
 
 
+@router.post("/appointments/{appointment_id}/check-in", response_model=SelfCheckInOut)
+def self_check_in(appointment_id: str, patient: Me, db: DB):
+    """Check in on your own phone when you arrive, instead of queueing at reception."""
+    appt = db.get(Appointment, appointment_id)
+    if appt is None or appt.patient_id not in _allowed_patient_ids(db, patient):
+        raise HTTPException(404, "Appointment not found")
+    start, end = day_bounds(datetime.now(timezone.utc))
+    starts = appt.starts_at if appt.starts_at.tzinfo else appt.starts_at.replace(tzinfo=timezone.utc)
+    if not (start <= starts <= end):
+        raise HTTPException(409, "You can check in on the day of your appointment")
+    if appt.status not in (AppointmentStatus.booked, AppointmentStatus.confirmed,
+                           AppointmentStatus.checked_in):
+        raise HTTPException(409, "This appointment can't be checked in")
+    if appt.status != AppointmentStatus.checked_in:
+        appt.status = AppointmentStatus.checked_in
+        appt.checked_in_at = datetime.now(timezone.utc)
+        audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}",
+                     action="check_in", entity="appointment", entity_id=appt.id)
+        db.commit()
+        hub.notify(appt.practice_id, {"type": "queue.changed", "id": appt.id, "status": "checked_in"})
+    q = waiting_queue(db, appt.practice_id)
+    position = next((i for i, a in enumerate(q, start=1) if a.id == appt.id), 1)
+    return SelfCheckInOut(appointment=appt, queue_position=position,
+                          estimated_wait_minutes=estimate_wait(q, appt))
+
+
+@router.get("/visits", response_model=list[PortalVisitOut])
+def my_visits(patient: Me, db: DB):
+    """Signed visit summaries for the patient and their dependants, newest first.
+    The doctor's own clinical notes stay in the practice."""
+    ids = _allowed_patient_ids(db, patient)
+    names = {p.id: f"{p.first_name} {p.last_name}"
+             for p in db.scalars(select(Patient).where(Patient.id.in_(ids)))}
+    rows = db.scalars(select(Consultation).where(
+        Consultation.patient_id.in_(ids), Consultation.status == ConsultationStatus.signed,
+    ).order_by(Consultation.signed_at.desc())).all()
+    audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}", action="view",
+                 entity="visit_summaries", entity_id=patient.id)
+    db.commit()
+    return [PortalVisitOut(
+        id=c.id, patient_id=c.patient_id, patient_name=names.get(c.patient_id, ""),
+        doctor_name=c.practitioner_name, seen_on=c.signed_at or c.created_at,
+        summary=c.patient_summary or "", diagnoses=[d.get("description") or d["code"] for d in c.diagnoses],
+        prescriptions=c.prescriptions, sick_note_days=c.sick_note_days, follow_up=c.follow_up,
+    ) for c in rows]
+
+
 @router.patch("/me", response_model=PatientOut)
 def update_me(body: PatientUpdate, patient: Me, db: DB):
     """Patients keep their own contact and medical aid details up to date."""
@@ -242,8 +296,7 @@ def update_me(body: PatientUpdate, patient: Me, db: DB):
     for k in ("mobile_number", "proxy_mobile"):
         if k in changes:
             changes[k] = normalise_za_mobile(changes[k])
-    for k, v in changes.items():
-        setattr(patient, k, v)
+    apply_changes(patient, changes)
     audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}",
                  action="update", entity="patient", entity_id=patient.id,
                  detail={"fields": sorted(changes)})

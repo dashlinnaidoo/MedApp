@@ -15,6 +15,7 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
   const [refreshing, setRefreshing] = useState(false);
   const [open, setOpen] = useState<Open>(null);
   const [toReview, setToReview] = useState<StaffResult[]>([]);
+  const [callError, setCallError] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -56,6 +57,11 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
   const isNurse = role === "nurse";
   const isDoctor = role === "doctor";
   const isClinical = CLINICAL.includes(role);
+  async function call(a: Appointment) {
+    try { await api(`/appointments/${a.id}/call`, { method: "POST", body: JSON.stringify({}) }, token); }
+    catch (e) { setCallError((e as Error).message); }
+    load();
+  }
   const openWeb = (path = "") => Linking.openURL(`${WEB_URL}${path}`).catch(() => {});
 
   if (role === "billing_admin") {
@@ -76,6 +82,7 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
     ["Booked", count("booked", "confirmed")],
     ["Waiting", count("checked_in")],
     ["With nurse", count("with_nurse")],
+    ["For doctor", count("ready_for_doctor")],
     ["With doctor", count("with_doctor")],
     ["Seen", count("completed")],
   ];
@@ -116,17 +123,32 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
 
       <Text style={s.h2}>Waiting room</Text>
       {queue.length === 0 && <Text style={s.muted}>Nobody is waiting. New arrivals appear here by themselves.</Text>}
-      {queue.map((q, i) => (
-        <Pressable key={q.appointment.id} accessibilityRole="button"
-          onPress={() => setOpen({ kind: "patient", appt: { ...q.appointment, patient_name: q.patient_name } })}
-          style={[s.listItem, { borderLeftColor: STATUS[q.appointment.status]?.fg ?? c.line }]}>
-          <View style={[s.row, { justifyContent: "space-between" }]}>
-            <Text style={s.bold}>{i + 1}. {q.patient_name}</Text>
-            <StatusPill status={q.appointment.status} />
+      {!!callError && <Text style={s.error}>{callError}</Text>}
+      {queue.map((q, i) => {
+        const appt = { ...q.appointment, patient_name: q.patient_name };
+        const canCall = isNurse ? appt.status === "checked_in"
+          : isDoctor && ["checked_in", "ready_for_doctor"].includes(appt.status);
+        return (
+          <View key={appt.id} style={[s.listItem, { borderLeftColor: STATUS[appt.status]?.fg ?? c.line, gap: 8 }]}>
+            <Pressable accessibilityRole="button" onPress={() => setOpen({ kind: "patient", appt })}>
+              <View style={[s.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
+                <Text style={[s.bold, { flexShrink: 1 }]}>{i + 1}. {q.patient_name}</Text>
+                <StatusPill status={appt.status} />
+              </View>
+              <Text style={s.muted}>Booked {time(appt.starts_at)}, waiting about {q.estimated_wait_minutes ?? 0} min</Text>
+            </Pressable>
+            {isClinical && (
+              <View style={[s.row, { flexWrap: "wrap" }]}>
+                {canCall && <View style={{ flex: 1, minWidth: 130 }}><Button title="Call in" onPress={() => { setCallError(""); call(appt); }} /></View>}
+                <View style={{ flex: 1, minWidth: 130 }}>
+                  <Button title={isNurse ? "Take vitals" : "Consult"} variant={canCall ? "secondary" : "primary"}
+                    onPress={() => setOpen({ kind: "consult", appt })} />
+                </View>
+              </View>
+            )}
           </View>
-          <Text style={s.muted}>Booked {time(q.appointment.starts_at)}, waiting about {q.estimated_wait_minutes ?? 0} min</Text>
-        </Pressable>
-      ))}
+        );
+      })}
 
       <Text style={s.h2}>{isDoctor ? "My appointments today" : "Today's appointments"}</Text>
       {mine.length === 0 && <Text style={s.muted}>No appointments today.</Text>}

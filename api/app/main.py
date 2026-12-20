@@ -18,6 +18,7 @@ from .routers import (
     portal,
     results,
     staff,
+    visits,
 )
 
 # localhost and private network addresses (home and office Wi-Fi), any port.
@@ -50,7 +51,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth, staff, patients, appointments, checkin, consultations, billing, documents, results, portal):
+for r in (auth, staff, patients, appointments, checkin, consultations, billing, documents, results, portal,
+          visits):
     app.include_router(r.router)
 
 

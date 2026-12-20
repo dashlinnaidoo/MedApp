@@ -116,19 +116,19 @@ td a:hover { text-decoration: underline; }
 /* Status pills and the coloured stripe on appointment rows. */
 .pill { display: inline-block; padding: 0.15rem 0.65rem; border-radius: 999px; background: var(--paper);
   color: var(--muted); font-size: 0.85rem; font-weight: 700; white-space: nowrap; }
-.pill.s-checked_in, .pill.s-draft, .pill.s-pending { background: var(--waiting-tint); color: var(--waiting); }
+.pill.s-checked_in, .pill.s-ready_for_doctor, .pill.s-draft, .pill.s-pending { background: var(--waiting-tint); color: var(--waiting); }
 .pill.s-with_nurse, .pill.s-with_doctor, .pill.s-submitted, .pill.s-approved { background: var(--clinician-tint); color: var(--clinician); }
 .pill.s-completed, .pill.s-signed, .pill.s-paid { background: var(--done-tint); color: var(--done); }
 .pill.s-no_show, .pill.s-rejected, .pill.s-void, .pill.s-overdue { background: var(--alert-tint); color: var(--alert); }
 tr.stripe td:first-child { box-shadow: inset 4px 0 0 var(--line); padding-left: 0.9rem; }
-tr.stripe.s-checked_in td:first-child { box-shadow: inset 4px 0 0 var(--waiting); }
+tr.stripe.s-checked_in td:first-child, tr.stripe.s-ready_for_doctor td:first-child { box-shadow: inset 4px 0 0 var(--waiting); }
 tr.stripe.s-with_nurse td:first-child, tr.stripe.s-with_doctor td:first-child { box-shadow: inset 4px 0 0 var(--clinician); }
 tr.stripe.s-completed td:first-child { box-shadow: inset 4px 0 0 var(--done); }
 tr.stripe.s-no_show td:first-child { box-shadow: inset 4px 0 0 var(--alert); }
 tr.stripe.s-completed, tr.stripe.s-cancelled, tr.stripe.s-no_show { color: var(--muted); }
 
 /* Patient flow strip: how many people are at each stage of the visit. */
-.flow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; margin-bottom: 1.25rem;
+.flow { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0; margin-bottom: 1.25rem;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-sm); }
 .flow div { padding: 0.9rem 1rem; border-right: 1px solid var(--line); }
 .flow div:last-child { border-right: 0; }

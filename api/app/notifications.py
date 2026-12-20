@@ -87,3 +87,26 @@ def send_push(tokens: list[str], title: str, body: str, data: dict | None = None
             return resp.status == 200
     except OSError:
         return False
+
+
+def notify_patient(db: Session, patient: Patient, title: str, body: str,
+                   data: dict | None = None) -> OutboundMessage:
+    """A phone notification when the patient has the app, otherwise their usual
+    channel (SMS, family member, or printed at reception)."""
+    from sqlalchemy import select
+
+    from .models import PatientDevice
+
+    owner = patient
+    if patient.guardian_patient_id:
+        # Children's messages go to the parent's phone.
+        owner = db.get(Patient, patient.guardian_patient_id) or patient
+    tokens = list(db.scalars(select(PatientDevice.push_token)
+                             .where(PatientDevice.patient_id == owner.id)))
+    if send_push(tokens, title, body, data):
+        msg = OutboundMessage(practice_id=patient.practice_id, patient_id=patient.id,
+                              channel=ContactChannel.app, to=f"{len(tokens)} device(s)",
+                              body=body, status="sent")
+        db.add(msg)
+        return msg
+    return send_to_patient(db, owner, body)

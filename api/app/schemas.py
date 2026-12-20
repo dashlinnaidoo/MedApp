@@ -79,6 +79,19 @@ class PatientOut(ORM):
     allergies: list[str]
     chronic_conditions: list[str]
     registered_by_staff: bool
+    medical_aid_verified_at: datetime | None = None
+    medical_aid_verified_by: str | None = None
+
+
+class MedicalAidVerifyIn(BaseModel):
+    verified: bool = True
+
+
+class ToVerifyOut(BaseModel):
+    patient: PatientOut
+    appointment_id: str
+    starts_at: datetime
+    has_medical_aid: bool
 
 
 class PatientCreated(BaseModel):
@@ -115,6 +128,13 @@ class AppointmentOut(ORM):
     reference: str
     checked_in_at: datetime | None
     patient_name: str = ""
+    called_at: datetime | None = None
+    called_to: str | None = None
+    called_by_name: str | None = None
+    called_room: str | None = None
+    has_medical_aid: bool = False
+    medical_aid_verified: bool = False
+    calendar_path: str = ""
 
 
 class QueueEntry(BaseModel):
@@ -130,6 +150,11 @@ class StatusIn(BaseModel):
 
 
 # --- check-in (kiosk / front desk, no phone needed) --------------------
+class CallIn(BaseModel):
+    # e.g. "Room 2". Defaults to the nurse's room or the consulting room.
+    room: str | None = Field(default=None, max_length=50)
+
+
 class CheckInIn(BaseModel):
     """Either the booking reference from the SMS or appointment card,
     or ID number plus date of birth for patients with nothing to show."""
@@ -280,6 +305,10 @@ class ConsultationUpdate(BaseModel):
     sick_note_from: date | None = None
     sick_note_fitness: Literal["unfit", "light_duty"] | None = None
     sick_note_show_diagnosis: bool | None = None
+    notes: str | None = None
+    patient_summary: str | None = None
+    bill_to: Literal["medical_aid", "private", "no_charge"] | None = None
+    billing_note: str | None = None
     # Required when changing a signed consultation.
     amendment_reason: str | None = None
 
@@ -305,6 +334,15 @@ class ConsultationOut(ORM):
     practitioner_name: str = ""
     practitioner_hpcsa_number: str | None = None
     practitioner_qualification: str | None = None
+    notes: str = ""
+    patient_summary: str = ""
+    bill_to: str | None = None
+    billing_note: str = ""
+
+    @field_validator("notes", "patient_summary", "billing_note", mode="before")
+    @classmethod
+    def _text_default(cls, v):
+        return v or ""
 
     @field_validator("sick_note_fitness", mode="before")
     @classmethod
@@ -444,6 +482,8 @@ class DocumentIn(BaseModel):
     issued_on: date | None = None
     covers_from: date | None = None
     covers_to: date | None = None
+    # Scanned by the doctor during this consultation.
+    consultation_id: str | None = None
 
 
 class PortalDocumentIn(DocumentIn):
@@ -465,6 +505,7 @@ class DocumentOut(ORM):
     uploaded_by_name: str
     added_by_patient: bool
     created_at: datetime
+    consultation_id: str | None = None
     # False when this staff member's role may see that the document exists
     # but not open it (e.g. reception and scanned prescriptions).
     can_open: bool = True
@@ -581,3 +622,46 @@ class PortalResultOut(BaseModel):
     patient_flag: str
     patient_flag_label: str
     patient_note: str
+
+
+# --- end of visit -------------------------------------------------------
+class FrontDeskVisitOut(BaseModel):
+    consultation_id: str
+    appointment_id: str | None
+    patient_id: str
+    patient_name: str
+    doctor_name: str
+    signed_at: datetime | None
+    notes: str
+    symptoms: str
+    diagnoses: list[dict]
+    procedures: list[dict]
+    bill_to: str | None
+    billing_note: str
+    sick_note_days: int | None
+    follow_up: str
+    medical_aid_scheme: str | None
+    medical_aid_plan: str | None
+    medical_aid_number: str | None
+    dependant_code: str | None
+    medical_aid_verified: bool
+    invoice: "InvoiceOut | None"
+
+
+class PortalVisitOut(BaseModel):
+    id: str
+    patient_id: str
+    patient_name: str
+    doctor_name: str
+    seen_on: datetime
+    summary: str
+    diagnoses: list[str]
+    prescriptions: list[dict]
+    sick_note_days: int | None
+    follow_up: str
+
+
+class SelfCheckInOut(BaseModel):
+    appointment: AppointmentOut
+    queue_position: int
+    estimated_wait_minutes: int

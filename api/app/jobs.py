@@ -10,29 +10,55 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .calendar import calendar_url
 from .db import SessionLocal
 from .models import Appointment, AppointmentStatus
 from .notifications import send_to_patient
 from .services import local_when
 
 
-def send_reminders(db: Session, now: datetime | None = None, hours_ahead: int = 24) -> int:
-    """Remind patients about appointments in the next ``hours_ahead`` hours.
-    Each appointment is reminded once."""
+def send_reminders(db: Session, now: datetime | None = None) -> int:
+    """Remind patients a week before and again a day before their appointment.
+
+    Each reminder goes once. The week reminder is skipped when the booking was
+    made less than two days ahead, since the day-before reminder follows soon.
+    Both carry a link that adds the appointment to the phone's calendar.
+    """
     now = now or datetime.now(timezone.utc)
-    due = db.scalars(select(Appointment).where(
+    upcoming = (AppointmentStatus.booked, AppointmentStatus.confirmed)
+    sent = 0
+
+    week = db.scalars(select(Appointment).where(
+        Appointment.starts_at > now + timedelta(days=2),
+        Appointment.starts_at <= now + timedelta(days=7),
+        Appointment.status.in_(upcoming),
+        Appointment.reminder_week_sent_at.is_(None),
+    )).all()
+    for a in week:
+        send_to_patient(db, a.patient, (
+            f"Reminder: your appointment is next week, {local_when(a.starts_at)}. Ref {a.reference}. "
+            f"Add it to your calendar: {calendar_url(a.id)} "
+            "Please check your medical aid details in the app are up to date."))
+        a.reminder_week_sent_at = now
+        sent += 1
+
+    day = db.scalars(select(Appointment).where(
         Appointment.starts_at > now,
-        Appointment.starts_at <= now + timedelta(hours=hours_ahead),
-        Appointment.status.in_((AppointmentStatus.booked, AppointmentStatus.confirmed)),
+        Appointment.starts_at <= now + timedelta(hours=24),
+        Appointment.status.in_(upcoming),
         Appointment.reminder_sent_at.is_(None),
     )).all()
-    for a in due:
-        when = local_when(a.starts_at)
-        send_to_patient(db, a.patient, f"Reminder: your appointment is {when}. Ref {a.reference}. "
-                                       "Reply or call the practice if you can't make it.")
+    for a in day:
+        send_to_patient(db, a.patient, (
+            f"Reminder: your appointment is tomorrow, {local_when(a.starts_at)}. Ref {a.reference}. "
+            "When you arrive, check in on the app or at reception. "
+            f"Calendar: {calendar_url(a.id)} Reply or call the practice if you can't make it."))
         a.reminder_sent_at = now
+        # A booking made for tomorrow doesn't need a week reminder later.
+        a.reminder_week_sent_at = a.reminder_week_sent_at or now
+        sent += 1
     db.commit()
-    return len(due)
+    return sent
 
 
 def main(argv: list[str]) -> None:

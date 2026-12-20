@@ -35,6 +35,8 @@ export type Appointment = {
   reference: string;
   checked_in_at: string | null;
   patient_name: string;
+  called_at?: string | null; called_to?: "nurse" | "doctor" | null; called_by_name?: string | null;
+  called_room?: string | null; has_medical_aid?: boolean; medical_aid_verified?: boolean; calendar_path?: string;
 };
 
 export type QueueEntry = {
@@ -126,6 +128,7 @@ export type Patient = {
   guardian_patient_id: string | null; medical_aid_scheme: string | null; medical_aid_plan: string | null;
   medical_aid_number: string | null; dependant_code: string | null;
   allergies: string[]; chronic_conditions: string[]; registered_by_staff: boolean;
+  medical_aid_verified_at?: string | null; medical_aid_verified_by?: string | null;
 };
 
 export type Practitioner = { id: string; full_name: string };
@@ -147,6 +150,27 @@ export type Consultation = {
   follow_up: string; sick_note_days: number | null; sick_note_from: string | null;
   sick_note_fitness: "unfit" | "light_duty"; sick_note_show_diagnosis: boolean; practitioner_name: string;
   practitioner_hpcsa_number: string | null; practitioner_qualification: string | null; version: number; signed_at: string | null; created_at: string;
+  notes: string; patient_summary: string; bill_to: BillTo | null; billing_note: string;
+};
+
+export type BillTo = "medical_aid" | "private" | "no_charge";
+export const BILL_TO: Record<BillTo, string> = {
+  medical_aid: "Medical aid", private: "Patient pays (private)", no_charge: "No charge",
+};
+
+/** A visit the doctor has signed, as reception sees it for billing. */
+export type FrontDeskVisit = {
+  consultation_id: string; appointment_id: string | null; patient_id: string; patient_name: string; doctor_name: string;
+  signed_at: string | null; notes: string; symptoms: string; diagnoses: { code: string; description: string }[];
+  procedures: { code: string; description: string; quantity: number }[]; bill_to: BillTo | null; billing_note: string;
+  sick_note_days: number | null; follow_up: string; medical_aid_scheme: string | null; medical_aid_plan: string | null;
+  medical_aid_number: string | null; dependant_code: string | null; medical_aid_verified: boolean; invoice: Invoice | null;
+};
+
+/** A signed visit as the patient sees it. */
+export type PortalVisit = {
+  id: string; patient_id: string; patient_name: string; doctor_name: string; seen_on: string; summary: string;
+  diagnoses: string[]; prescriptions: Prescription[]; sick_note_days: number | null; follow_up: string;
 };
 
 export type Prescription = {
@@ -222,7 +246,7 @@ export function label(s: string) {
 const NICE: Record<string, string> = {
   receptionist: "Reception", doctor: "Doctor", nurse: "Nurse", billing_admin: "Billing",
   practice_manager: "Practice manager", system_admin: "System admin",
-  checked_in: "Waiting", with_nurse: "With nurse", with_doctor: "With doctor", completed: "Seen",
+  checked_in: "Waiting", with_nurse: "With nurse", ready_for_doctor: "Ready for doctor", with_doctor: "With doctor", completed: "Seen",
   no_show: "Didn't arrive", patient_app: "Phone app", patient_web: "Web portal", walk_in: "Walk-in",
   sms: "SMS", app: "App", whatsapp: "WhatsApp", in_person: "In person", proxy: "Family member",
 };

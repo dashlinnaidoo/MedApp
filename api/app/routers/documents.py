@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from .. import audit
 from .. import documents as docs
 from ..db import get_db
-from ..models import DocumentKind, Patient, PatientDocument, Role, StaffUser
+from ..models import Consultation, DocumentKind, Patient, PatientDocument, Role, StaffUser
 from ..schemas import CardScanIn, CardScanOut, DocumentIn, DocumentOut, DocumentRemoveIn
 from ..security import FRONT_DESK, require_roles
 from .patients import get_patient
@@ -51,8 +51,13 @@ def _get_doc(db: Session, user: StaffUser, document_id: str) -> PatientDocument:
 @router.post("/patients/{patient_id}/documents", response_model=DocumentOut, status_code=201)
 def scan_document(patient_id: str, body: DocumentIn, user: Scanner, db: DB):
     patient = get_patient(db, user.practice_id, patient_id)
+    if body.consultation_id:
+        c = db.get(Consultation, body.consultation_id)
+        if c is None or c.practice_id != user.practice_id or c.patient_id != patient.id:
+            raise HTTPException(404, "Consultation not found")
     doc = docs.build(body, practice_id=user.practice_id, patient_id=patient.id,
-                     actor=f"staff:{user.id}", actor_name=user.full_name)
+                     actor=f"staff:{user.id}", actor_name=user.full_name,
+                     consultation_id=body.consultation_id)
     db.add(doc)
     db.flush()
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="create",
@@ -73,9 +78,12 @@ def scan_medical_aid_card(patient_id: str, body: CardScanIn, user: Scanner, db: 
 
 
 @router.get("/patients/{patient_id}/documents", response_model=list[DocumentOut])
-def list_documents(patient_id: str, user: Viewer, db: DB, kind: DocumentKind | None = None):
+def list_documents(patient_id: str, user: Viewer, db: DB, kind: DocumentKind | None = None,
+                   consultation_id: str | None = None):
     patient = get_patient(db, user.practice_id, patient_id)
     rows = docs.active_for(db, [patient.id])
+    if consultation_id:
+        rows = [d for d in rows if d.consultation_id == consultation_id]
     if kind:
         rows = [d for d in rows if d.kind == kind]
     if user.role == Role.billing_admin:

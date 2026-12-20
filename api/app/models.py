@@ -68,6 +68,8 @@ class AppointmentStatus(str, enum.Enum):
     confirmed = "confirmed"
     checked_in = "checked_in"
     with_nurse = "with_nurse"
+    # Vitals done; waiting for the doctor to call the patient in.
+    ready_for_doctor = "ready_for_doctor"
     with_doctor = "with_doctor"
     completed = "completed"
     cancelled = "cancelled"
@@ -148,6 +150,10 @@ class Patient(Base):
     medical_aid_plan: Mapped[str | None] = mapped_column(String(100))
     medical_aid_number: Mapped[str | None] = mapped_column(String(50))
     dependant_code: Mapped[str | None] = mapped_column(String(5))
+    # Reception checks the medical aid details against the card photo before
+    # the visit. Changing any medical aid detail clears this again.
+    medical_aid_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    medical_aid_verified_by: Mapped[str | None] = mapped_column(String(200))
 
     allergies: Mapped[list] = mapped_column(JSON, default=list)
     chronic_conditions: Mapped[list] = mapped_column(JSON, default=list)
@@ -178,7 +184,14 @@ class Appointment(Base):
     # without a smartphone can check in at the kiosk or front desk.
     reference: Mapped[str] = mapped_column(String(8), index=True)
     checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Day-before reminder. The week-before reminder has its own column.
     reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminder_week_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When a nurse or doctor last called the patient from the waiting room.
+    called_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    called_to: Mapped[str | None] = mapped_column(String(20))  # "nurse" or "doctor"
+    called_by_name: Mapped[str | None] = mapped_column(String(200))
+    called_room: Mapped[str | None] = mapped_column(String(50))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     patient: Mapped[Patient] = relationship(back_populates="appointments")
@@ -186,6 +199,20 @@ class Appointment(Base):
     @property
     def patient_name(self) -> str:
         return f"{self.patient.first_name} {self.patient.last_name}"
+
+    @property
+    def medical_aid_verified(self) -> bool:
+        return self.patient.medical_aid_verified_at is not None
+
+    @property
+    def has_medical_aid(self) -> bool:
+        return bool(self.patient.medical_aid_number)
+
+    @property
+    def calendar_path(self) -> str:
+        from .calendar import calendar_path
+
+        return calendar_path(self.id)
 
 
 class AuditLog(Base):
@@ -282,6 +309,14 @@ class Consultation(Base):
     # and only describe the illness when the patient agrees.
     sick_note_fitness: Mapped[str | None] = mapped_column(String(20), default="unfit")
     sick_note_show_diagnosis: Mapped[bool | None] = mapped_column(Boolean, default=False)
+    # The doctor's own notes about the visit, read by reception for billing.
+    notes: Mapped[str] = mapped_column(Text, default="")
+    # What the patient receives after sign-off, in plain language.
+    patient_summary: Mapped[str] = mapped_column(Text, default="")
+    # How the doctor wants the visit billed: "medical_aid", "private" (patient
+    # pays) or "no_charge", plus anything reception should know.
+    bill_to: Mapped[str | None] = mapped_column(String(20))
+    billing_note: Mapped[str] = mapped_column(Text, default="")
     version: Mapped[int] = mapped_column(Integer, default=1)
     signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     signed_by: Mapped[str | None] = mapped_column(String(36))
@@ -445,6 +480,8 @@ class PatientDocument(Base):
     issued_on: Mapped[date | None] = mapped_column(Date)
     covers_from: Mapped[date | None] = mapped_column(Date)
     covers_to: Mapped[date | None] = mapped_column(Date)
+    # Set when the doctor scanned the paper during a consultation.
+    consultation_id: Mapped[str | None] = mapped_column(ForeignKey("consultations.id"), index=True)
 
     content_type: Mapped[str] = mapped_column(String(50))
     size_bytes: Mapped[int] = mapped_column(Integer)

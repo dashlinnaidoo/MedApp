@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     # here or in the environment, or from `ant auth login`.
     card_reader: str = "claude"
     anthropic_api_key: str | None = None
+    # The address patients' phones use to reach this API. Calendar links in
+    # reminders point here, e.g. https://api.yourpractice.co.za
+    public_api_url: str = "http://localhost:8000"
     # Used to work out what "today" means for the queue and kiosk.
     practice_timezone: str = "Africa/Johannesburg"
 

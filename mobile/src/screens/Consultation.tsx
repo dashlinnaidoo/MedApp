@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { api, type Appointment } from "../api";
+import { ScanForm, uploadDoc, KIND, type Doc } from "../documents";
 import { FOLLOW_UPS, RX_DOSES, RX_DURATIONS, RX_FREQUENCIES, SICK_NOTE_DAYS } from "../options";
 import { Button, Field, Header, Pick, Section, c, s } from "../ui";
 
@@ -12,7 +13,14 @@ type Consult = {
   vitals: Record<string, number | null>; symptoms: string; examination: string;
   diagnoses: Code[]; procedures: { code: string; description: string; quantity: number }[];
   treatment_plan: string; prescriptions: Rx[]; follow_up: string; sick_note_days: number | null; sick_note_from: string | null;
+  notes: string; patient_summary: string; bill_to: string | null; billing_note: string;
 };
+
+const BILL_TO = [
+  { value: "medical_aid", label: "Medical aid" },
+  { value: "private", label: "Patient pays" },
+  { value: "no_charge", label: "No charge" },
+];
 
 const isoDaysAgo = (n: number) => {
   const d = new Date(Date.now() - n * 86400000);
@@ -25,7 +33,8 @@ const VITALS: [string, string][] = [
   ["weight_kg", "Weight kg"], ["glucose_mmol", "Glucose mmol/L"],
 ];
 const DOCTOR_FIELDS = ["vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan",
-  "prescriptions", "follow_up", "sick_note_days", "sick_note_from"] as const;
+  "prescriptions", "follow_up", "sick_note_days", "sick_note_from", "notes", "patient_summary", "bill_to",
+  "billing_note"] as const;
 
 export default function Consultation({ token, appointment, role, onBack }: {
   token: string; appointment: Appointment; role: string; onBack: () => void;
@@ -40,10 +49,14 @@ export default function Consultation({ token, appointment, role, onBack }: {
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const isDoctor = role === "doctor";
+  const [scanning, setScanning] = useState(false);
+  const [scans, setScans] = useState<Doc[]>([]);
 
   useEffect(() => {
     api<Consult>("/consultations", { method: "POST", body: JSON.stringify({ appointment_id: appointment.id }) }, token)
-      .then((x) => { setSaved(x); setD(x); setVitalsText(Object.fromEntries(Object.entries(x.vitals).map(([k, v]) => [k, v == null ? "" : String(v)]))); })
+      .then((x) => {
+        if (isDoctor) api<Doc[]>(`/patients/${x.patient_id}/documents?consultation_id=${x.id}`, {}, token).then(setScans).catch(() => {});
+        setSaved(x); setD(x); setVitalsText(Object.fromEntries(Object.entries(x.vitals).map(([k, v]) => [k, v == null ? "" : String(v)]))); })
       .catch((e) => setError(e.message));
     if (isDoctor) api<Tariff[]>("/tariffs", {}, token).then(setTariffs).catch(() => {});
   }, [appointment.id, token, isDoctor]);
@@ -84,8 +97,34 @@ export default function Consultation({ token, appointment, role, onBack }: {
     if (!(await save())) return;
     try {
       const x = await api<Consult>(`/consultations/${saved!.id}/sign`, { method: "POST" }, token);
-      setSaved(x); setD(x); setMsg("Signed. The invoice is waiting for billing to approve.");
+      setSaved(x); setD(x);
+      setMsg("Signed. The patient has their visit summary, and reception can see the notes and bill.");
     } catch (e) { setError((e as Error).message); }
+  }
+
+  async function vitalsDone() {
+    if (!(await save())) return;
+    try {
+      await api(`/appointments/${appointment.id}/vitals-done`, { method: "POST" }, token);
+      setMsg("Done. The patient is waiting for the doctor, who can see these vitals.");
+    } catch (e) { setError((e as Error).message); }
+  }
+
+  const loadScans = () => api<Doc[]>(`/patients/${saved!.patient_id}/documents?consultation_id=${saved!.id}`, {}, token)
+    .then(setScans).catch(() => {});
+
+  function summaryFromVisit() {
+    const x = d!;
+    const parts: string[] = [];
+    if (x.diagnoses.length) parts.push(`What we found: ${x.diagnoses.map((y) => y.description || y.code).join("; ")}.`);
+    if (x.treatment_plan.trim()) parts.push(`What to do: ${x.treatment_plan.trim()}`);
+    const meds = x.prescriptions.filter((r) => r.medicine)
+      .map((r) => [r.medicine, [r.dose, r.frequency?.toLowerCase()].filter(Boolean).join(" "), r.duration ? `for ${r.duration}` : ""]
+        .filter(Boolean).join(", "));
+    if (meds.length) parts.push(`Medicine: ${meds.join("; ")}.`);
+    if (x.sick_note_days) parts.push(`Sick note: ${x.sick_note_days} day${x.sick_note_days > 1 ? "s" : ""} off work.`);
+    if (x.follow_up.trim()) parts.push(`Follow-up: ${x.follow_up.trim()}.`);
+    return parts.join("\n");
   }
 
   return (
@@ -93,7 +132,7 @@ export default function Consultation({ token, appointment, role, onBack }: {
       <Header eyebrow={signed ? "Signed consultation" : isDoctor ? "Consultation" : "Nursing observations"}
         title={appointment.patient_name ?? "Patient"} subtitle={`Version ${saved.version}`} />
 
-      <Section title="Vitals">
+      <Section title={isDoctor && Object.keys(saved.vitals).length ? "Vitals (taken by the nurse)" : "Vitals"}>
         <View style={[s.row, { flexWrap: "wrap" }]}>
           {VITALS.map(([k, label]) => (
             <View key={k} style={{ width: "47%" }}>
@@ -128,6 +167,9 @@ export default function Consultation({ token, appointment, role, onBack }: {
             ))}
           </Section>
 
+          <Field label="Consultation notes" multiline value={d.notes ?? ""} onChangeText={(v) => set("notes", v)}
+            hint="Your notes about this visit. Reception reads them for billing; the patient doesn't see them." />
+
           <Field label="Treatment plan" multiline value={d.treatment_plan} onChangeText={(v) => set("treatment_plan", v)} />
 
           <Section title="Prescription">
@@ -160,7 +202,23 @@ export default function Consultation({ token, appointment, role, onBack }: {
             <Pick label="Follow-up" options={FOLLOW_UPS} value={d.follow_up} onChange={(v) => set("follow_up", v)} other />
           </Section>
 
-          <Section title="Billing items">
+          <Section title="Scans from this visit">
+            <Text style={s.muted}>Photograph the paper prescription and sick note so there is a copy on file.</Text>
+            {scans.map((x) => <Text key={x.id} style={s.body}>✓ {KIND[x.kind]?.label ?? x.kind}{x.title ? `, ${x.title}` : ""}</Text>)}
+            {scanning ? (
+              <ScanForm kinds={["prescription", "sick_note"]}
+                onSave={(body) => uploadDoc(`/patients/${saved.patient_id}/documents`, token)({ ...body, consultation_id: saved.id })}
+                onDone={() => { setScanning(false); loadScans(); }} />
+            ) : (
+              <Button title="Scan prescription or sick note" variant="secondary" onPress={() => setScanning(true)} />
+            )}
+          </Section>
+
+          <Section title="Billing">
+            <Pick label="Bill to" options={BILL_TO} value={d.bill_to ?? ""} onChange={(v) => set("bill_to", v || null)} />
+            <Field label="Note for reception (optional)" value={d.billing_note ?? ""} onChangeText={(v) => set("billing_note", v)}
+              placeholder="e.g. chronic benefit, or don't claim" />
+            <Text style={s.label}>Items</Text>
             {d.procedures.map((p, i) => (
               <View key={i} style={[s.row, { justifyContent: "space-between" }]}>
                 <Text style={[s.body, { flex: 1 }]}>{p.code} {p.description}</Text>
@@ -178,6 +236,11 @@ export default function Consultation({ token, appointment, role, onBack }: {
               ))}
             </View>
           </Section>
+          <Section title="Summary for the patient">
+            <Text style={s.muted}>Sent to the patient's app when you sign. Left empty, it's made from the diagnosis, treatment, medicine and follow-up.</Text>
+            <Field label="Summary" multiline value={d.patient_summary ?? ""} onChangeText={(v) => set("patient_summary", v)} />
+            <Button title="Fill in from this visit" variant="quiet" onPress={() => set("patient_summary", summaryFromVisit())} />
+          </Section>
         </>
       )}
 
@@ -193,6 +256,7 @@ export default function Consultation({ token, appointment, role, onBack }: {
           onPress={save} disabled={signed && !reason} />
       )}
       {isDoctor && !signed && <Button title="Sign and finish" onPress={sign} />}
+      {!isDoctor && !signed && <Button title="Vitals done: send to the doctor" onPress={vitalsDone} />}
       {!isDoctor && <Text style={s.muted}>The doctor adds the diagnosis, treatment and prescription.</Text>}
       <Button title="Back" variant="quiet" onPress={onBack} />
     </ScrollView>

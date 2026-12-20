@@ -66,8 +66,12 @@ export type DocumentPaths = {
 // Medical aid cards are scanned from the details form, where the card fills in the fields.
 const SCAN_HERE: ScanKind[] = ["prescription", "sick_note"];
 
-export default function Documents({ paths, token, people, canScan = true, staff = false, title = "Scanned documents" }: {
+export default function Documents({ paths, token, people, canScan = true, staff = false, title = "Scanned documents",
+  uploadExtra, emptyText }: {
   paths: DocumentPaths;
+  /** Sent with every upload, e.g. the consultation a doctor scans the script in. */
+  uploadExtra?: Record<string, string>;
+  emptyText?: string;
   token?: string | null;
   /** In the portal: the patient and their dependants, so a parent can scan for a child. */
   people?: { id: string; first_name: string }[];
@@ -104,10 +108,10 @@ export default function Documents({ paths, token, people, canScan = true, staff 
       </div>
       {error && <p className="error">{error}</p>}
       {scanKind && (
-        <ScanBox kind={scanKind} people={people} token={token} uploadPath={paths.upload}
+        <ScanBox kind={scanKind} people={people} token={token} uploadPath={paths.upload} extra={uploadExtra}
           onDone={(saved) => { setScanKind(null); if (saved) load(); }} />
       )}
-      {docs?.length === 0 && !scanKind && <p className="muted">No medical aid card, prescriptions or sick notes scanned yet.</p>}
+      {docs?.length === 0 && !scanKind && <p className="muted">{emptyText ?? "No medical aid card, prescriptions or sick notes scanned yet."}</p>}
       {KINDS.map((k) => {
         const list = (docs ?? []).filter((d) => d.kind === k);
         if (!list.length) return null;
@@ -132,8 +136,9 @@ export default function Documents({ paths, token, people, canScan = true, staff 
   );
 }
 
-function ScanBox({ kind: initialKind, people, token, uploadPath, onDone }: {
+function ScanBox({ kind: initialKind, people, token, uploadPath, extra, onDone }: {
   kind: ScanKind; people?: { id: string; first_name: string }[]; token?: string | null; uploadPath: string;
+  extra?: Record<string, string>;
   onDone: (saved: boolean) => void;
 }) {
   const [kind, setKind] = useState<ScanKind>(initialKind);
@@ -163,7 +168,7 @@ function ScanBox({ kind: initialKind, people, token, uploadPath, onDone }: {
       await api(uploadPath, {
         method: "POST",
         body: JSON.stringify({
-          kind, data_base64: data, for_patient_id: forId, note: form.note,
+          ...extra, kind, data_base64: data, for_patient_id: forId, note: form.note,
           title: kind === "medical_aid_card" ? side : form.title,
           issued_on: form.issued_on || null,
           covers_from: sick && form.covers_from ? form.covers_from : null,

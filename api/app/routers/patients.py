@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Annotated
 
@@ -8,14 +8,28 @@ from sqlalchemy.orm import Session
 
 from .. import audit
 from ..db import get_db
-from ..models import Patient, StaffUser
+from ..models import Appointment, AppointmentStatus, Patient, Role, StaffUser
 from ..phone import normalise_za_mobile
-from ..schemas import PatientCreated, PatientIn, PatientOut, PatientUpdate
+from ..schemas import MedicalAidVerifyIn, PatientCreated, PatientIn, PatientOut, PatientUpdate, ToVerifyOut
 from ..security import FRONT_DESK, require_roles
 from ..services import find_duplicates
 
 router = APIRouter(prefix="/patients", tags=["patients"])
 Staff = Annotated[StaffUser, Depends(require_roles(*FRONT_DESK))]
+# Reception and billing check medical aid details against the card.
+Verifier = Annotated[StaffUser, Depends(require_roles(
+    Role.receptionist, Role.billing_admin, Role.practice_manager))]
+MEDICAL_AID_FIELDS = ("medical_aid_scheme", "medical_aid_plan", "medical_aid_number", "dependant_code")
+
+
+def apply_changes(p: Patient, changes: dict) -> None:
+    """Save changed fields. A change to any medical aid detail means reception
+    must check the card again."""
+    if any(k in changes and (changes[k] or None) != (getattr(p, k) or None) for k in MEDICAL_AID_FIELDS):
+        p.medical_aid_verified_at = None
+        p.medical_aid_verified_by = None
+    for k, v in changes.items():
+        setattr(p, k, v)
 DB = Annotated[Session, Depends(get_db)]
 
 
@@ -76,6 +90,48 @@ def check_duplicates(user: Staff, db: DB, first_name: str = "", last_name: str =
     return find_duplicates(db, user.practice_id, probe)
 
 
+@router.get("/to-verify", response_model=list[ToVerifyOut])
+def to_verify(user: Verifier, db: DB, days: int = 7):
+    """Patients coming in over the next week whose medical aid hasn't been
+    checked against their card yet, soonest first."""
+    now = datetime.now(timezone.utc)
+    rows = db.scalars(select(Appointment).join(Patient).where(
+        Appointment.practice_id == user.practice_id,
+        Appointment.starts_at >= now - timedelta(hours=12),
+        Appointment.starts_at <= now + timedelta(days=days),
+        Appointment.status.in_((AppointmentStatus.booked, AppointmentStatus.confirmed,
+                                AppointmentStatus.checked_in, AppointmentStatus.with_nurse,
+                                AppointmentStatus.ready_for_doctor, AppointmentStatus.with_doctor)),
+        Patient.medical_aid_verified_at.is_(None),
+    ).order_by(Appointment.starts_at)).all()
+    seen: set[str] = set()
+    out = []
+    for a in rows:
+        if a.patient_id in seen:
+            continue
+        seen.add(a.patient_id)
+        p = a.patient
+        out.append(ToVerifyOut(patient=p, appointment_id=a.id, starts_at=a.starts_at,
+                               has_medical_aid=bool(p.medical_aid_number)))
+    return out
+
+
+@router.post("/{patient_id}/medical-aid/verify", response_model=PatientOut)
+def verify_medical_aid(patient_id: str, body: MedicalAidVerifyIn, user: Verifier, db: DB):
+    """Reception confirms the medical aid details match the card (and, where the
+    practice does this, that the scheme confirmed the member is active)."""
+    p = get_patient(db, user.practice_id, patient_id)
+    if body.verified and not (p.medical_aid_scheme and p.medical_aid_number):
+        raise HTTPException(422, "Add the medical aid name and member number first")
+    p.medical_aid_verified_at = datetime.now(timezone.utc) if body.verified else None
+    p.medical_aid_verified_by = user.full_name if body.verified else None
+    audit.record(db, practice_id=user.practice_id, actor=user.id,
+                 action="verify_medical_aid" if body.verified else "unverify_medical_aid",
+                 entity="patient", entity_id=p.id)
+    db.commit()
+    return p
+
+
 @router.get("/{patient_id}", response_model=PatientOut)
 def get_one(patient_id: str, user: Staff, db: DB):
     p = get_patient(db, user.practice_id, patient_id)
@@ -101,8 +157,7 @@ def update_patient(patient_id: str, body: PatientUpdate, user: Staff, db: DB):
     for k in ("mobile_number", "proxy_mobile"):
         if k in changes:
             changes[k] = normalise_za_mobile(changes[k])
-    for k, v in changes.items():
-        setattr(p, k, v)
+    apply_changes(p, changes)
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="update",
                  entity="patient", entity_id=p.id, detail={"fields": sorted(changes)})
     db.commit()

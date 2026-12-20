@@ -49,7 +49,7 @@ A QR code appears in the terminal.
 
 **As a doctor or nurse**
 1. Sign in with `doctor@demo.test` (Dr Priya Patel), `doctor2@demo.test` (Dr Sipho Dlamini) or
-   `nurse@demo.test` (Sister Anna van Wyk). The password is `demo-password-123`.
+   `nurse@demo.test` (Sister Anna van Wyk). The password is `1234`.
 2. You see the patient flow (still to arrive, waiting, with nurse, with doctor, seen), the live
    waiting room and your appointments. Check a patient in on the web app and watch them appear.
 3. Tap a patient for their allergies, chronic conditions and recent visits.

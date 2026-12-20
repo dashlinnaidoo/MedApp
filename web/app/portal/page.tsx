@@ -5,8 +5,8 @@ import Documents, { CardScan } from "../Documents";
 import Pill from "../Pill";
 import Choice from "../Choice";
 import {
-  ApiError, FLAG_TEXT, PRACTICE_ID, TIME_ZONE, api, apiBlob, formatDate, formatTime, rands, rangeText,
-  type Appointment, type Invoice, type Patient, type PortalResult, type Practitioner,
+  API_URL, ApiError, FLAG_TEXT, PRACTICE_ID, TIME_ZONE, api, apiBlob, formatDate, formatTime, rands, rangeText,
+  type Appointment, type Invoice, type Patient, type PortalResult, type PortalVisit, type Practitioner,
 } from "@/lib/api";
 import { DEPENDANT_CODES, MEDICAL_AID_PLANS, MEDICAL_AID_SCHEMES } from "@/lib/options";
 
@@ -17,7 +17,18 @@ const PATIENT_VISIT_TYPES = ["General consultation", "Follow-up", "Sick child", 
 /** Patient web portal: the same features as the phone app, for patients who
  *  don't want to install it or who use a family member's computer. */
 const KEY = "mediflow.patientToken";
-const UPCOMING = ["booked", "confirmed", "checked_in", "with_nurse", "with_doctor"];
+const UPCOMING = ["booked", "confirmed", "checked_in", "with_nurse", "ready_for_doctor", "with_doctor"];
+
+/** What the patient should do now, on the day of the visit. */
+function todayMessage(a: Appointment): string | null {
+  switch (a.status) {
+    case "checked_in": return "You're checked in. Please take a seat; we'll send you a message when the nurse is ready.";
+    case "with_nurse": return `It's your turn: please go to ${a.called_room ?? "the nurse"}${a.called_by_name ? ` (${a.called_by_name})` : ""}.`;
+    case "ready_for_doctor": return "Thank you. Please wait in the waiting room; the doctor will call you next.";
+    case "with_doctor": return `The doctor is ready for you: please go to ${a.called_room ?? "the consulting room"}.`;
+    default: return null;
+  }
+}
 
 function dayKey(d: Date) {
   return d.toLocaleDateString("en-CA", { timeZone: TIME_ZONE }); // YYYY-MM-DD
@@ -126,6 +137,7 @@ function SignIn({ onToken }: { onToken: (t: string) => void }) {
 
 function Home({ token, onExpired, onBook }: { token: string; onExpired: () => void; onBook: () => void }) {
   const [appts, setAppts] = useState<Appointment[]>([]);
+  const [visits, setVisits] = useState<PortalVisit[]>([]);
   const [statement, setStatement] = useState<{ invoices: Invoice[]; balance_cents: number } | null>(null);
   const [error, setError] = useState("");
 
@@ -133,6 +145,7 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
     try {
       setAppts(await api<Appointment[]>("/portal/appointments", {}, token));
       setStatement(await api("/portal/statement", {}, token));
+      setVisits(await api<PortalVisit[]>("/portal/visits", {}, token));
     } catch (e) {
       // Only a rejected sign-in signs you out. A dropped connection just shows a message.
       if (e instanceof ApiError && e.status === 401) onExpired();
@@ -152,6 +165,21 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
   const upcoming = appts.filter((a) => UPCOMING.includes(a.status) && dayKey(new Date(a.starts_at)) >= today);
   const next = upcoming[0];
   const past = appts.filter((a) => !upcoming.includes(a)).reverse().slice(0, 6);
+  const isToday = !!next && dayKey(new Date(next.starts_at)) === today;
+  const inProgress = isToday && ["checked_in", "with_nurse", "ready_for_doctor", "with_doctor"].includes(next.status);
+
+  // On the day, keep checking so "it's your turn" shows up without refreshing.
+  useEffect(() => {
+    if (!inProgress) return;
+    const t = setInterval(load, 15_000);
+    return () => clearInterval(t);
+  }, [inProgress, load]);
+
+  async function checkIn(id: string) {
+    setError("");
+    try { await api(`/portal/appointments/${id}/check-in`, { method: "POST" }, token); load(); }
+    catch (err) { setError((err as Error).message); }
+  }
 
   return (
     <>
@@ -159,8 +187,20 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
         <div className="ticket">
           <p>Next visit: {next.patient_name}</p>
           <p><strong>{formatDate(next.starts_at)} at {formatTime(next.starts_at)}</strong> · {next.consultation_type}</p>
-          <div className="code" aria-label="Check-in code">{next.reference}</div>
-          <p>Show this code or type it at the check-in kiosk when you arrive.</p>
+          {isToday && todayMessage(next) ? (
+            <p style={{ fontSize: "1.3rem" }} role="status"><strong>{todayMessage(next)}</strong></p>
+          ) : (<>
+            <div className="code" aria-label="Check-in code">{next.reference}</div>
+            <p>{isToday ? "When you arrive, press I'm here, or show this code at reception." : "Show this code or type it at the check-in kiosk when you arrive."}</p>
+          </>)}
+          <p className="row" style={{ gap: "0.5rem" }}>
+            {isToday && ["booked", "confirmed"].includes(next.status) && (
+              <button className="secondary" style={{ flex: "0 0 auto" }} onClick={() => checkIn(next.id)}>I&apos;m here: check me in</button>
+            )}
+            {!isToday && next.calendar_path && (
+              <a href={`${API_URL}${next.calendar_path}`} style={{ color: "#fff", flex: "0 0 auto" }}>Add to my calendar</a>
+            )}
+          </p>
         </div>
       ) : (
         <div className="card"><p>You have no upcoming visits.</p><button onClick={onBook}>Book a visit</button></div>
@@ -202,6 +242,17 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
           </tbody></table>
         )}
       </section>
+      {visits.length > 0 && (
+        <section className="card">
+          <h2>Visit summaries</h2>
+          {visits.slice(0, 5).map((v) => (
+            <div key={v.id} className="rx">
+              <p style={{ margin: 0 }}><strong>{formatDate(v.seen_on)}</strong> · {v.patient_name} · {v.doctor_name}</p>
+              <p style={{ whiteSpace: "pre-wrap", margin: "0.4rem 0 0" }}>{v.summary}</p>
+            </div>
+          ))}
+        </section>
+      )}
       {past.length > 0 && (
         <section className="card">
           <h2>Earlier visits</h2>

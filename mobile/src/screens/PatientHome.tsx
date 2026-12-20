@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
-import { FLAG_TEXT, TIME_ZONE, api, rangeText, type Appointment, type Patient, type PatientResult } from "../api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Linking, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import {
+  API_URL, FLAG_TEXT, TIME_ZONE, api, rangeText, type Appointment, type Patient, type PatientResult, type Visit,
+} from "../api";
+import { showNotification } from "../notifications";
 import { CardScanButton, DocCard, KIND, KINDS, ScanForm, uploadDoc, type Doc, type DocKind } from "../documents";
 import { DEPENDANT_CODES, MEDICAL_AID_SCHEMES, PATIENT_VISIT_TYPES } from "../options";
 import { Button, Field, Header, Pick, Section, StatusPill, c, s } from "../ui";
@@ -8,7 +11,21 @@ import { Button, Field, Header, Pick, Section, StatusPill, c, s } from "../ui";
 type Me = Patient & { mobile_number: string | null; email: string | null; contact_channel: string;
   medical_aid_plan: string | null; dependant_code: string | null };
 type Practitioner = { id: string; full_name: string };
-type View_ = "home" | "book" | "details" | "details-scan" | "documents" | "results";
+type View_ = "home" | "book" | "details" | "details-scan" | "documents" | "results" | "visits";
+
+const IN_PROGRESS = ["checked_in", "with_nurse", "ready_for_doctor", "with_doctor"];
+const dayOf = (iso: string | Date) => new Date(iso).toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
+
+/** What to do now, on the day of the visit. */
+function nowMessage(a: Appointment): { title: string; body: string } | null {
+  switch (a.status) {
+    case "checked_in": return { title: "You're checked in", body: "Please take a seat. Your phone will buzz when the nurse is ready for you." };
+    case "with_nurse": return { title: "It's your turn", body: `Please go to ${a.called_room ?? "the nurse"}${a.called_by_name ? `, ${a.called_by_name}` : ""}.` };
+    case "ready_for_doctor": return { title: "Waiting for the doctor", body: "Thank you. Please wait in the waiting room; the doctor will call you next." };
+    case "with_doctor": return { title: "The doctor is ready", body: `Please go to ${a.called_room ?? "the consulting room"}${a.called_by_name ? `, ${a.called_by_name}` : ""}.` };
+    default: return null;
+  }
+}
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-ZA", {
   weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: TIME_ZONE });
@@ -22,6 +39,7 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
   const [refreshing, setRefreshing] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const lastCall = useRef<Record<string, string>>({});
 
   const load = useCallback(async () => {
     try {
@@ -32,6 +50,17 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
         api<{ balance_cents: number }>("/portal/statement", {}, token),
       ]);
       setMe(m); setFamily(f); setAppts(a); setBalance(st.balance_cents);
+      // Buzz the phone when a nurse or doctor calls the patient in, while the app is open.
+      // (A push notification does this when the app is closed, in a store build.)
+      for (const x of a) {
+        const key = `${x.status}:${x.called_at ?? ""}`;
+        const before = lastCall.current[x.id];
+        lastCall.current[x.id] = key;
+        if (before && before !== key && (x.status === "with_nurse" || x.status === "with_doctor") && x.called_at) {
+          const msg = nowMessage(x);
+          if (msg) showNotification(msg.title, msg.body);
+        }
+      }
     } catch (e) {
       if ((e as { status?: number }).status === 401) onSignOut();
     }
@@ -42,11 +71,27 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
   const people = me ? [me, ...family] : [];
   const nameOf = (id: string) => people.find((p) => p.id === id)?.first_name ?? "";
   const upcoming = appts
-    .filter((a) => ["booked", "confirmed", "checked_in"].includes(a.status) && new Date(a.starts_at) > new Date(Date.now() - 3 * 3600e3))
+    .filter((a) => (["booked", "confirmed"].includes(a.status) && new Date(a.starts_at) > new Date(Date.now() - 3 * 3600e3))
+      || (IN_PROGRESS.includes(a.status) && dayOf(a.starts_at) === dayOf(new Date())))
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  const active = upcoming.find((a) => IN_PROGRESS.includes(a.status));
+
+  // On the day of the visit, keep checking so "it's your turn" shows up by itself.
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(load, 10_000);
+    return () => clearInterval(t);
+  }, [active?.id, load]);
+
+  async function checkIn(id: string) {
+    setError("");
+    try { await api(`/portal/appointments/${id}/check-in`, { method: "POST" }, token); load(); }
+    catch (e) { setError((e as Error).message); }
+  }
 
   if (view === "book") return <Book token={token} people={people} onDone={() => { setView("home"); load(); }} />;
   if (view === "results") return <Results token={token} onDone={() => setView("home")} />;
+  if (view === "visits") return <Visits token={token} onDone={() => setView("home")} />;
   if (view === "documents" && me) {
     return <Documents token={token} people={people} onDone={() => setView("home")} />;
   }
@@ -55,7 +100,9 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
   }
   if (!me) return <ActivityIndicator style={{ flex: 1 }} size="large" color={c.primary} />;
 
-  const next = upcoming[0];
+  const next = active ?? upcoming[0];
+  const nextIsToday = !!next && dayOf(next.starts_at) === dayOf(new Date());
+  const now = next && nextIsToday ? nowMessage(next) : null;
 
   return (
     <ScrollView contentContainerStyle={s.pad}
@@ -63,13 +110,21 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
         setRefreshing(true); await load(); setRefreshing(false); }} />}>
       <Header eyebrow="MediFlow" title={`Hello, ${me.first_name}`} />
 
-      {next ? (
+      {now ? (
+        <View style={[s.ticket, (next.status === "with_nurse" || next.status === "with_doctor") && { backgroundColor: c.done }]}
+          accessibilityLiveRegion="polite" accessibilityLabel={`${now.title}. ${now.body}`}>
+          <Text style={s.ticketBig}>{now.title}</Text>
+          <Text style={[s.ticketText, { fontSize: 19, lineHeight: 26, color: "#fff" }]}>{now.body}</Text>
+          <Text style={s.ticketText}>{when(next.starts_at)}{family.length ? `, ${nameOf(next.patient_id)}` : ""}</Text>
+        </View>
+      ) : next ? (
         <View style={s.ticket} accessibilityLabel={`Next appointment ${when(next.starts_at)}, check-in code ${next.reference}`}>
           <Text style={s.ticketText}>Your next appointment{family.length ? ` for ${nameOf(next.patient_id)}` : ""}</Text>
           <Text style={s.ticketBig}>{when(next.starts_at)}</Text>
           <Text style={s.ticketText}>{next.consultation_type}</Text>
-          <View style={{ height: 1, backgroundColor: "#7E66B5", marginVertical: 8 }} />
-          <Text style={s.ticketText}>Check-in code. Type it at the waiting-room tablet or show reception.</Text>
+          <View style={{ height: 1, backgroundColor: "rgba(255,255,255,0.35)", marginVertical: 8 }} />
+          <Text style={s.ticketText}>{nextIsToday ? "When you arrive, press \"I'm here\" below, or show this code at reception."
+            : "Check-in code. On the day, check in here or show this code at reception."}</Text>
           <Text style={s.ticketCode}>{next.reference}</Text>
         </View>
       ) : (
@@ -77,7 +132,14 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
           <Text style={s.body}>You have no upcoming appointments.</Text>
         </Section>
       )}
-      <Button title="Book an appointment" onPress={() => setView("book")} />
+      {next && nextIsToday && ["booked", "confirmed"].includes(next.status) && (
+        <Button title="I'm here: check me in" onPress={() => checkIn(next.id)} />
+      )}
+      {next && !nextIsToday && !!next.calendar_path && (
+        <Button title="Add to my calendar" variant="secondary"
+          onPress={() => Linking.openURL(`${API_URL}${next.calendar_path}`).catch(() => setError("Couldn't open your calendar."))} />
+      )}
+      <Button title="Book an appointment" variant={next && nextIsToday ? "secondary" : "primary"} onPress={() => setView("book")} />
       {/* Card scanning lives on the details screen, where the card fills in the medical aid fields. */}
       <Button title="Scan my medical aid card" variant="secondary" onPress={() => setView("details-scan")} />
 
@@ -88,7 +150,7 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
           <Text style={s.muted}>{a.consultation_type}{family.length ? `, for ${nameOf(a.patient_id)}` : ""}</Text>
           <View style={[s.row, { justifyContent: "space-between", marginTop: 6 }]}>
             <StatusPill status={a.status} />
-            {a.status !== "checked_in" && confirming !== a.id && (
+            {["booked", "confirmed"].includes(a.status) && confirming !== a.id && (
               <Pressable accessibilityRole="button" onPress={() => { setError(""); setConfirming(a.id); }}>
                 <Text style={[s.bold, { color: c.alert }]}>Cancel</Text>
               </Pressable>
@@ -108,6 +170,12 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
       ))}
 
       {!!error && <Text style={s.error}>{error}</Text>}
+
+      <Text style={s.h2}>Visit summaries</Text>
+      <Section>
+        <Text style={s.body}>What the doctor said at each visit: what was found, medicine and follow-up.</Text>
+        <Button title="My visit summaries" variant="secondary" onPress={() => setView("visits")} />
+      </Section>
 
       <Text style={s.h2}>Results</Text>
       <Section>
@@ -437,6 +505,30 @@ function Results({ token, onDone }: { token: string; onDone: () => void }) {
           </View>
         );
       })}
+      <Button title="Back" variant="quiet" onPress={onDone} />
+    </ScrollView>
+  );
+}
+
+
+function Visits({ token, onDone }: { token: string; onDone: () => void }) {
+  const [visits, setVisits] = useState<Visit[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api<Visit[]>("/portal/visits", {}, token).then(setVisits).catch((e) => setError(e.message));
+  }, [token]);
+  return (
+    <ScrollView contentContainerStyle={s.pad}>
+      <Header title="Visit summaries" subtitle="Your doctor's summary of each visit." />
+      {!!error && <Text style={s.error}>{error}</Text>}
+      {!visits && !error && <ActivityIndicator color={c.primary} />}
+      {visits?.length === 0 && <Text style={s.muted}>No visit summaries yet. They appear here after the doctor finishes your visit.</Text>}
+      {visits?.map((v) => (
+        <Section key={v.id} title={new Date(v.seen_on).toLocaleDateString("en-ZA", { day: "numeric", month: "long", year: "numeric", timeZone: TIME_ZONE })}>
+          <Text style={s.muted}>{v.patient_name}, seen by {v.doctor_name}</Text>
+          <Text style={s.body}>{v.summary}</Text>
+        </Section>
+      ))}
       <Button title="Back" variant="quiet" onPress={onDone} />
     </ScrollView>
   );

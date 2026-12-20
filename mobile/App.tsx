@@ -5,7 +5,8 @@ import {
 } from "@expo-google-fonts/atkinson-hyperlegible";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Platform, SafeAreaView } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { api, clearToken, loadMode, loadToken, saveMode, saveToken, type Mode } from "./src/api";
 import { getPushToken } from "./src/notifications";
 import DoctorHome from "./src/screens/DoctorHome";
@@ -77,10 +78,17 @@ export default function App() {
       : <DoctorSignIn onSignedIn={signedIn} onBack={() => choose(null)} />;
   }
 
+  // Android draws apps edge to edge, under the status bar and the gesture bar.
+  // The safe area keeps every screen clear of both (and of notches), and the
+  // keyboard pushes the screen up instead of covering the field being typed in.
   return (
-    <SafeAreaView style={s.screen}>
-      <StatusBar style="dark" />
-      {screen}
-    </SafeAreaView>
+    <SafeAreaProvider>
+      <SafeAreaView style={s.screen} edges={["top", "bottom", "left", "right"]}>
+        <StatusBar style="dark" />
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+          {screen}
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }

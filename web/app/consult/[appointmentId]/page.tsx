@@ -6,7 +6,8 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import StaffNav from "../../StaffNav";
 import Choice from "../../Choice";
-import { api, formatDate, type Consultation, type Patient, type Prescription, type Result } from "@/lib/api";
+import Documents from "../../Documents";
+import { BILL_TO, api, formatDate, type BillTo, type Consultation, type Patient, type Prescription, type Result } from "@/lib/api";
 import {
   FOLLOW_UPS, RX_DOSES, RX_DURATIONS, RX_FREQUENCIES, RX_INSTRUCTIONS, RX_ROUTES, SICK_NOTE_DAYS,
 } from "@/lib/options";
@@ -38,6 +39,10 @@ function allergyClash(medicine: string, allergies: string[]): string | null {
   }
   return null;
 }
+
+const rxText = (r: Prescription) =>
+  [r.medicine, [r.dose, r.frequency?.toLowerCase()].filter(Boolean).join(" "), r.duration ? `for ${r.duration}` : ""]
+    .filter(Boolean).join(", ");
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86400000));
@@ -81,17 +86,18 @@ export default function ConsultationScreen() {
   const set = <K extends keyof Consultation>(k: K, v: Consultation[K]) => setDraft({ ...draft, [k]: v });
   const signed = c.status === "signed";
 
-  async function save() {
+  async function save(): Promise<boolean> {
     setError(""); setMsg("");
     const fields = isDoctor
       ? ["vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan", "prescriptions",
-         "follow_up", "sick_note_days", "sick_note_from", "sick_note_fitness", "sick_note_show_diagnosis"] as const
+         "follow_up", "sick_note_days", "sick_note_from", "sick_note_fitness", "sick_note_show_diagnosis",
+         "notes", "patient_summary", "bill_to", "billing_note"] as const
       : ["vitals", "symptoms"] as const;
     const body: Record<string, unknown> = {};
     for (const f of fields) {
       if (JSON.stringify(draft![f]) !== JSON.stringify(c![f])) body[f] = draft![f];
     }
-    if (Object.keys(body).length === 0) { setMsg("No changes"); return; }
+    if (Object.keys(body).length === 0) { setMsg("No changes"); return true; }
     if (body.vitals) {
       body.vitals = Object.fromEntries(Object.entries(draft!.vitals).filter(([, v]) => v !== null && v !== undefined && !Number.isNaN(v)));
     }
@@ -99,15 +105,37 @@ export default function ConsultationScreen() {
     try {
       const x = await api<Consultation>(`/consultations/${c!.id}`, { method: "PATCH", body: JSON.stringify(body) });
       setC(x); setDraft(x); setReason(""); setMsg(`Saved (version ${x.version})`);
-    } catch (e) { setError((e as Error).message); }
+      return true;
+    } catch (e) { setError((e as Error).message); return false; }
   }
 
   async function sign() {
-    await save();
+    if (!(await save())) return;
     try {
       const x = await api<Consultation>(`/consultations/${c!.id}/sign`, { method: "POST" });
-      setC(x); setDraft(x); setMsg("Signed. A draft invoice has been sent to billing.");
+      setC(x); setDraft(x);
+      setMsg("Signed. The patient has been sent their visit summary, and reception can now see the notes and bill.");
     } catch (e) { setError((e as Error).message); }
+  }
+
+  async function vitalsDone() {
+    if (!(await save())) return;
+    try {
+      await api(`/appointments/${appointmentId}/vitals-done`, { method: "POST" });
+      setMsg("Done. The patient is waiting for the doctor, and the doctor can see these vitals.");
+    } catch (e) { setError((e as Error).message); }
+  }
+
+  /** A plain-language starting point for the patient's summary, from what the doctor has filled in. */
+  function summaryFromVisit() {
+    const d = draft!;
+    const parts: string[] = [];
+    if (d.diagnoses.length) parts.push(`What we found: ${d.diagnoses.map((x) => x.description || x.code).join("; ")}.`);
+    if (d.treatment_plan.trim()) parts.push(`What to do: ${d.treatment_plan.trim()}`);
+    if (d.prescriptions.length) parts.push(`Medicine: ${d.prescriptions.filter((r) => r.medicine).map(rxText).join("; ")}.`);
+    if (d.sick_note_days) parts.push(`Sick note: ${d.sick_note_days} day${d.sick_note_days > 1 ? "s" : ""} off work.`);
+    if (d.follow_up.trim()) parts.push(`Follow-up: ${d.follow_up.trim()}.`);
+    return parts.join("\n");
   }
 
   return (
@@ -149,7 +177,7 @@ export default function ConsultationScreen() {
         {msg && <p className="ok">{msg}</p>}
 
         <section className="card">
-          <h2>Vitals</h2>
+          <h2>{isDoctor && Object.keys(c.vitals).length > 0 ? "Vitals (taken by the nurse)" : "Vitals"}</h2>
           <div className="row">
             {VITALS.map(([k, l]) => (
               <div key={k}><label>{l}</label>
@@ -182,6 +210,12 @@ export default function ConsultationScreen() {
                   setIcdQ("");
                 }}>Add</button> <code>{h.code}</code> {h.description}</p>
               ))}
+            </section>
+
+            <section className="card">
+              <h2>Consultation notes</h2>
+              <p className="muted">Your notes about this visit. Reception reads them when billing; the patient doesn&apos;t see them.</p>
+              <textarea aria-label="Consultation notes" rows={6} value={draft.notes} onChange={(e) => set("notes", e.target.value)} />
             </section>
 
             <section className="card">
@@ -241,9 +275,31 @@ export default function ConsultationScreen() {
               </div>
             </section>
 
+            {patient && (
+              <Documents title="Scans from this visit" staff emptyText="Nothing scanned in this visit yet. Scan the paper prescription or sick note so there is a copy on file."
+                uploadExtra={{ consultation_id: c.id }} paths={{
+                  list: `/patients/${patient.id}/documents?consultation_id=${c.id}`, upload: `/patients/${patient.id}/documents`,
+                  file: (d) => `/documents/${d}/file`, remove: (d) => `/documents/${d}/remove`,
+                }} />
+            )}
+
             <section className="card">
-              <h2>Billing items</h2>
-              <p className="muted">These become the draft invoice when you sign. Billing reviews it before it is final.</p>
+              <h2>Billing</h2>
+              <p className="muted">How reception should bill this visit. The items become the invoice when you sign.</p>
+              <label>Bill to</label>
+              <div className="chips" role="radiogroup" aria-label="Bill to">
+                {(Object.keys(BILL_TO) as BillTo[]).map((b) => (
+                  <button key={b} type="button" role="radio" aria-checked={draft.bill_to === b} aria-pressed={draft.bill_to === b}
+                    onClick={() => set("bill_to", b)}>{BILL_TO[b]}</button>
+                ))}
+              </div>
+              {draft.bill_to === "medical_aid" && patient && !patient.medical_aid_number && (
+                <p className="error">This patient has no medical aid on file. Ask reception to scan their card.</p>
+              )}
+              <label htmlFor="billing-note">Note for reception (optional)</label>
+              <input id="billing-note" placeholder="e.g. Chronic benefit, PMB condition, or patient asked not to claim" value={draft.billing_note}
+                onChange={(e) => set("billing_note", e.target.value)} />
+              <label>Items</label>
               {draft.procedures.map((p, i) => (
                 <p key={i}><code>{p.code}</code> {p.description} × {p.quantity}{" "}
                   <button className="small secondary" onClick={() => set("procedures", draft.procedures.filter((_, j) => j !== i))}>Remove</button></p>
@@ -259,6 +315,18 @@ export default function ConsultationScreen() {
           </>
         )}
 
+        {isDoctor && (
+          <section className="card">
+            <h2>Summary for the patient</h2>
+            <p className="muted">Sent to the patient&apos;s app and patient website when you sign. Write it in plain language.
+              Left empty, it is made from the diagnosis, treatment, medicine and follow-up.</p>
+            <textarea aria-label="Summary for the patient" rows={5} value={draft.patient_summary}
+              onChange={(e) => set("patient_summary", e.target.value)} />
+            <p><button type="button" className="small secondary" onClick={() => set("patient_summary", summaryFromVisit())}>
+              Fill in from this visit</button></p>
+          </section>
+        )}
+
         <section className="card">
           {signed && isDoctor && (
             <><label>Reason for amending this signed record (required)</label>
@@ -268,6 +336,7 @@ export default function ConsultationScreen() {
             {(!signed || isDoctor) && <button onClick={save} disabled={signed && !reason}>
               {signed ? "Save amendment" : "Save"}</button>}
             {isDoctor && !signed && <button onClick={sign}>Sign and finish</button>}
+            {!isDoctor && !signed && <button onClick={vitalsDone}>Vitals done: send to the doctor</button>}
           </p>
           {!isDoctor && <p className="muted">Nurses record vitals and symptoms. The doctor completes the rest.</p>}
         </section>

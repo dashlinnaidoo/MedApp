@@ -14,9 +14,11 @@ from ..models import (
     Consultation,
     ConsultationStatus,
     ConsultationVersion,
+    Patient,
     Role,
     StaffUser,
 )
+from ..notifications import notify_patient
 from ..realtime import hub
 from ..schemas import ConsultationOut, ConsultationStart, ConsultationUpdate, VersionOut
 from ..security import CLINICAL, require_roles
@@ -29,7 +31,7 @@ Doctor = Annotated[StaffUser, Depends(require_roles(Role.doctor))]
 
 FIELDS = ("vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan",
           "prescriptions", "follow_up", "sick_note_days", "sick_note_from", "sick_note_fitness",
-          "sick_note_show_diagnosis")
+          "sick_note_show_diagnosis", "notes", "patient_summary", "bill_to", "billing_note")
 # Nurses prepare the patient; diagnosis, treatment and prescriptions are the doctor's.
 NURSE_FIELDS = {"vitals", "symptoms"}
 
@@ -39,6 +41,28 @@ def _snapshot(c: Consultation) -> dict:
     if snap["sick_note_from"] is not None:
         snap["sick_note_from"] = snap["sick_note_from"].isoformat()
     return snap
+
+
+def build_patient_summary(c: Consultation) -> str:
+    """A plain summary for the patient when the doctor didn't write one."""
+    parts = []
+    if c.diagnoses:
+        found = "; ".join(d.get("description") or d["code"] for d in c.diagnoses)
+        parts.append(f"What we found: {found}.")
+    if c.treatment_plan.strip():
+        parts.append("What to do: " + c.treatment_plan.strip())
+    if c.prescriptions:
+        meds = []
+        for r in c.prescriptions:
+            how = " ".join(x for x in (r.get("dose"), (r.get("frequency") or "").lower()) if x)
+            dur = f" for {r['duration']}" if r.get("duration") else ""
+            meds.append(f"{r['medicine']}{', ' + how if how else ''}{dur}")
+        parts.append("Medicine: " + "; ".join(meds) + ".")
+    if c.sick_note_days:
+        parts.append(f"Sick note: {c.sick_note_days} day{'s' if c.sick_note_days > 1 else ''} off work.")
+    if c.follow_up.strip():
+        parts.append("Follow-up: " + c.follow_up.strip() + ".")
+    return "\n".join(parts) or "Thank you for your visit."
 
 
 def _get(db: Session, practice_id: str, cid: str) -> Consultation:
@@ -53,6 +77,16 @@ def search_icd10(q: Annotated[str, Query(min_length=1)], user: Clinician):
     return icd10.search(q)
 
 
+def _advance(appt: Appointment, user: StaffUser) -> None:
+    """Opening the consultation moves the patient along: to the nurse, or to the doctor."""
+    before = (AppointmentStatus.checked_in, AppointmentStatus.booked, AppointmentStatus.confirmed)
+    if user.role == Role.doctor and appt.status in (*before, AppointmentStatus.with_nurse,
+                                                    AppointmentStatus.ready_for_doctor):
+        appt.status = AppointmentStatus.with_doctor
+    elif user.role != Role.doctor and appt.status in before:
+        appt.status = AppointmentStatus.with_nurse
+
+
 @router.post("/consultations", response_model=ConsultationOut, status_code=201)
 def start(body: ConsultationStart, user: Clinician, db: DB):
     appt = None
@@ -62,6 +96,14 @@ def start(body: ConsultationStart, user: Clinician, db: DB):
             raise HTTPException(404, "Appointment not found")
         existing = db.scalar(select(Consultation).where(Consultation.appointment_id == appt.id))
         if existing:
+            # The nurse usually opens it first for the vitals; the doctor carries on in it.
+            old = appt.status
+            _advance(appt, user)
+            if user.role == Role.doctor and existing.practitioner_id is None:
+                existing.practitioner_id = user.id
+            db.commit()
+            if appt.status != old:
+                hub.notify(user.practice_id, {"type": "queue.changed"})
             return existing
         patient_id = appt.patient_id
     elif body.patient_id:
@@ -74,10 +116,8 @@ def start(body: ConsultationStart, user: Clinician, db: DB):
                      practitioner_id=user.id if user.role == Role.doctor else
                      (appt.practitioner_id if appt else None))
     db.add(c)
-    if appt and appt.status in (AppointmentStatus.checked_in, AppointmentStatus.booked,
-                                AppointmentStatus.confirmed):
-        appt.status = (AppointmentStatus.with_doctor if user.role == Role.doctor
-                       else AppointmentStatus.with_nurse)
+    if appt:
+        _advance(appt, user)
     db.flush()
     db.add(ConsultationVersion(consultation_id=c.id, version=1, snapshot=_snapshot(c),
                                edited_by=user.id))
@@ -142,14 +182,22 @@ def sign(cid: str, user: Doctor, db: DB):
     c.signed_at = datetime.now(timezone.utc)
     c.signed_by = user.id
     c.practitioner_id = c.practitioner_id or user.id
+    if not c.patient_summary.strip():
+        c.patient_summary = build_patient_summary(c)
     draft_from_consultation(db, c)
     if c.appointment_id:
         appt = db.get(Appointment, c.appointment_id)
         appt.status = AppointmentStatus.completed
+    # The message only says the summary is ready; the details are in the app or
+    # portal, behind the patient's sign-in (spec 4.7).
+    patient = db.get(Patient, c.patient_id)
+    notify_patient(db, patient, "Your visit summary",
+                   f"Your visit summary from {user.full_name} is ready in the MediFlow app "
+                   "or on the patient website.", {"type": "visit_summary", "consultation_id": c.id})
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="sign",
                  entity="consultation", entity_id=c.id)
     db.commit()
-    hub.notify(user.practice_id, {"type": "queue.changed"})
+    hub.notify(user.practice_id, {"type": "visit.signed", "id": c.id})
     return c
 
 
