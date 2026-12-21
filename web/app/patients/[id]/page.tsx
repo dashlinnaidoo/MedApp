@@ -108,6 +108,13 @@ export default function PatientProfile() {
           <h2>Details</h2>
           <p>Born {formatDate(p.date_of_birth)}. ID number {p.id_number ?? "not captured"}.
             Contact by <Pill s={p.contact_channel} /></p>
+          {!p.popia_consent_at && (
+            <div className="notice row" style={{ alignItems: "center", marginBottom: "0.6rem" }}>
+              <span style={{ flex: "1 1 260px" }}><strong>No POPIA consent recorded.</strong> Ask the patient, or the parent of a child, for
+                consent to keep and use their information.</span>
+              <button className="small" style={{ flex: "0 0 auto" }} onClick={() => save({ popia_consent: true })}>Patient gave consent</button>
+            </div>
+          )}
           <div id="medical-aid" className={p.medical_aid_verified_at ? "ok" : p.medical_aid_number ? "notice" : "muted"}>
             {p.medical_aid_verified_at ? (
               <>Medical aid verified by {p.medical_aid_verified_by} on {formatDate(p.medical_aid_verified_at)}.{" "}

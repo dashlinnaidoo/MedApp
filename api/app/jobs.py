@@ -6,14 +6,17 @@ cloud scheduler), e.g. every 15 minutes:
 
 import sys
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .calendar import calendar_url
+from .config import get_settings
 from .db import SessionLocal
 from .models import Appointment, AppointmentStatus
 from .notifications import send_to_patient
+from .scheduling import must_move
 from .services import local_when
 
 
@@ -23,6 +26,8 @@ def send_reminders(db: Session, now: datetime | None = None) -> int:
     Each reminder goes once. The week reminder is skipped when the booking was
     made less than two days ahead, since the day-before reminder follows soon.
     Both carry a link that adds the appointment to the phone's calendar.
+    Bookings at a time the doctor has since closed get none: nobody should be told
+    to come in. Reception sees them under "Bookings to move".
     """
     now = now or datetime.now(timezone.utc)
     upcoming = (AppointmentStatus.booked, AppointmentStatus.confirmed)
@@ -35,6 +40,8 @@ def send_reminders(db: Session, now: datetime | None = None) -> int:
         Appointment.reminder_week_sent_at.is_(None),
     )).all()
     for a in week:
+        if must_move(db, a):
+            continue
         send_to_patient(db, a.patient, (
             f"Reminder: your appointment is next week, {local_when(a.starts_at)}. Ref {a.reference}. "
             f"Add it to your calendar: {calendar_url(a.id)} "
@@ -48,9 +55,14 @@ def send_reminders(db: Session, now: datetime | None = None) -> int:
         Appointment.status.in_(upcoming),
         Appointment.reminder_sent_at.is_(None),
     )).all()
+    tz = ZoneInfo(get_settings().practice_timezone)
     for a in day:
+        if must_move(db, a):
+            continue
+        same_day = a.starts_at.astimezone(tz).date() == now.astimezone(tz).date()
+        day_word = "today" if same_day else "tomorrow"
         send_to_patient(db, a.patient, (
-            f"Reminder: your appointment is tomorrow, {local_when(a.starts_at)}. Ref {a.reference}. "
+            f"Reminder: your appointment is {day_word}, {local_when(a.starts_at)}. Ref {a.reference}. "
             "When you arrive, check in on the app or at reception. "
             f"Calendar: {calendar_url(a.id)} Reply or call the practice if you can't make it."))
         a.reminder_sent_at = now

@@ -4,6 +4,7 @@ import { API_URL, CLINICAL, WEB_URL, api, time, type Appointment, type Staff, ty
 import { Button, Header, STATUS, StatusPill, c, s } from "../ui";
 import Consultation from "./Consultation";
 import DoctorPatient from "./DoctorPatient";
+import MyCalendar from "./MyCalendar";
 
 type QueueEntry = { appointment: Appointment; patient_name: string; estimated_wait_minutes: number | null };
 type Open = { kind: "patient" | "consult"; appt: Appointment } | null;
@@ -15,6 +16,8 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
   const [refreshing, setRefreshing] = useState(false);
   const [open, setOpen] = useState<Open>(null);
   const [toReview, setToReview] = useState<StaffResult[]>([]);
+  const [calendar, setCalendar] = useState(false);
+  const [toMove, setToMove] = useState(0);
   const [callError, setCallError] = useState("");
 
   const load = useCallback(async () => {
@@ -28,6 +31,7 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
         api<QueueEntry[]>("/appointments/queue", {}, token),
       ]);
       setAppts(a); setQueue(q);
+      if (m.role === "doctor") api<Appointment[]>("/appointments/to-move", {}, token).then((r) => setToMove(r.length)).catch(() => {});
       if (CLINICAL.includes(m.role)) {
         api<StaffResult[]>("/results/unreviewed", {}, token).then(setToReview).catch(() => {});
       }
@@ -52,6 +56,8 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
     return <DoctorPatient token={token} appointment={open.appt} role={me?.role ?? "doctor"} onBack={back}
       onConsult={() => setOpen({ kind: "consult", appt: open.appt })} />;
   }
+
+  if (calendar && me) return <MyCalendar token={token} staffId={me.id} onBack={() => { setCalendar(false); load(); }} />;
 
   const role = me?.role ?? "";
   const isNurse = role === "nurse";
@@ -105,6 +111,15 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
         ))}
       </View>
 
+      {/* Someone called in leaves the waiting room, so keep them one tap away. */}
+      {isDoctor && mine.filter((a) => a.status === "with_doctor").map((a) => (
+        <View key={a.id} style={[s.listItem, { borderLeftColor: c.withClinician, gap: 8 }]}>
+          <Text style={s.small}>With you now</Text>
+          <Text style={s.big}>{a.patient_name}</Text>
+          <Button title="Open consultation" onPress={() => setOpen({ kind: "consult", appt: a })} />
+        </View>
+      ))}
+
       {isClinical && toReview.length > 0 && (
         <>
           <Text style={s.h2}>Results to review</Text>
@@ -135,6 +150,7 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
                 <Text style={[s.bold, { flexShrink: 1 }]}>{i + 1}. {q.patient_name}</Text>
                 <StatusPill status={appt.status} />
               </View>
+              {!!appt.practitioner_name && <Text style={s.muted}>For {appt.practitioner_name}</Text>}
               <Text style={s.muted}>Booked {time(appt.starts_at)}, waiting about {q.estimated_wait_minutes ?? 0} min</Text>
             </Pressable>
             {isClinical && (
@@ -162,6 +178,12 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
           <Text style={s.muted}>{a.consultation_type}</Text>
         </Pressable>
       ))}
+
+      {isDoctor && (<>
+        <Text style={s.h2}>My calendar</Text>
+        {toMove > 0 && <Text style={s.notice}>{toMove} patient{toMove > 1 ? "s are" : " is"} still booked at a time you are off.</Text>}
+        <Button title="Days off and working days" variant="secondary" onPress={() => setCalendar(true)} />
+      </>)}
 
       <Button title="Open the practice website" variant="secondary" onPress={() => openWeb(isClinical ? "/results" : "/reception")} />
       <Text style={s.small}>Booking, registering patients{isClinical ? ", adding results" : ""} and billing are all there, and work on a phone.</Text>

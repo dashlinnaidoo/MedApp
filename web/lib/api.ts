@@ -35,6 +35,8 @@ export type Appointment = {
   reference: string;
   checked_in_at: string | null;
   patient_name: string;
+  practitioner_id?: string | null;
+  practitioner_name?: string;
   called_at?: string | null; called_to?: "nurse" | "doctor" | null; called_by_name?: string | null;
   called_room?: string | null; has_medical_aid?: boolean; medical_aid_verified?: boolean; calendar_path?: string;
 };
@@ -112,6 +114,15 @@ export function formatTime(iso: string) {
   return new Date(iso).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit", timeZone: TIME_ZONE });
 }
 
+/** "Fri, 25 Dec 2026" for a plain date without a time. */
+export function formatDay(day: string) {
+  return new Date(`${day}T12:00:00Z`).toLocaleDateString("en-ZA", {
+    weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+/** Days a doctor is away. Without a practitioner, the whole practice is closed. */
+export type DayOff = { id: string; practitioner_id: string | null; first_day: string; last_day: string; reason: string | null };
+
 export type Role =
   | "doctor" | "receptionist" | "nurse" | "billing_admin" | "practice_manager" | "system_admin";
 
@@ -127,7 +138,7 @@ export type Patient = {
   contact_channel: string; proxy_name: string | null; proxy_mobile: string | null; proxy_relationship?: string | null;
   guardian_patient_id: string | null; medical_aid_scheme: string | null; medical_aid_plan: string | null;
   medical_aid_number: string | null; dependant_code: string | null;
-  allergies: string[]; chronic_conditions: string[]; registered_by_staff: boolean;
+  allergies: string[]; chronic_conditions: string[]; registered_by_staff: boolean; popia_consent_at?: string | null;
   medical_aid_verified_at?: string | null; medical_aid_verified_by?: string | null;
   main_member_name?: string | null; main_member_id_number?: string | null;
 };
@@ -139,6 +150,8 @@ export type Invoice = {
   icd10_codes: string[]; lines: { code: string; description: string; quantity: number; unit_cents: number }[];
   payments: { id: string; amount_cents: number; method: string; reference: string | null; received_at: string }[];
   total_cents: number; paid_cents: number; balance_cents: number;
+  /** The part of the balance the medical aid has been asked for and hasn't answered yet. */
+  awaiting_medical_aid_cents: number;
   medical_aid_estimate_cents: number; patient_estimate_cents: number; claim_status: string; claim_note: string | null; service_date: string; claim_deadline: string; created_at: string;
 };
 
@@ -234,6 +247,12 @@ export const CASHIER: Role[] = ["billing_admin", "practice_manager", "receptioni
 
 export function rands(cents: number) {
   return `R ${(cents / 100).toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** "Wed, 23 Dec 2026 at 09:15" */
+export function formatWhen(iso: string) {
+  const day = new Date(iso).toLocaleDateString("en-ZA", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: TIME_ZONE });
+  return `${day} at ${formatTime(iso)}`;
 }
 
 export function formatDate(iso: string) {

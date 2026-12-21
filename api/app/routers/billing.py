@@ -8,10 +8,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import audit
-from ..billing import account_holder, next_invoice_number, paid_cents, to_out, total_cents
+from ..billing import (
+    account_holder,
+    estimate_medical_aid,
+    next_invoice_number,
+    paid_cents,
+    to_out,
+    total_cents,
+)
 from ..config import get_settings
 from ..db import get_db
 from ..models import (
+    Consultation,
     Invoice,
     InvoiceLine,
     InvoiceStatus,
@@ -41,6 +49,9 @@ BillingStaff = Annotated[StaffUser, Depends(require_roles(Role.billing_admin, Ro
 # Reception takes payments at the front desk and needs to see balances.
 Cashier = Annotated[StaffUser, Depends(require_roles(
     Role.billing_admin, Role.practice_manager, Role.receptionist))]
+# The price list: doctors pick from it, and reception adds items to a draft invoice.
+PriceList = Annotated[StaffUser, Depends(require_roles(
+    Role.billing_admin, Role.practice_manager, Role.receptionist, Role.doctor))]
 Approver = Annotated[StaffUser, Depends(require_roles(
     Role.billing_admin, Role.practice_manager, Role.doctor))]
 
@@ -54,7 +65,7 @@ def _inv(db: Session, practice_id: str, invoice_id: str) -> Invoice:
 
 # --- tariffs --------------------------------------------------------------
 @router.get("/tariffs", response_model=list[TariffOut])
-def list_tariffs(user: Approver, db: DB):
+def list_tariffs(user: PriceList, db: DB):
     return db.scalars(select(Tariff).where(Tariff.practice_id == user.practice_id)
                       .order_by(Tariff.code)).all()
 
@@ -114,15 +125,27 @@ def get_invoice(invoice_id: str, user: Cashier, db: DB):
 
 
 @router.patch("/invoices/{invoice_id}", response_model=InvoiceOut)
-def edit_invoice(invoice_id: str, body: InvoiceUpdate, user: BillingStaff, db: DB):
+def edit_invoice(invoice_id: str, body: InvoiceUpdate, user: Cashier, db: DB):
+    """Billing edits a draft freely. Reception adds the price list items for what
+    the doctor wrote under "Procedures done", at the price on the list."""
     inv = _inv(db, user.practice_id, invoice_id)
     if inv.status != InvoiceStatus.draft:
         raise HTTPException(409, "Only draft invoices can be edited. Void and re-issue instead.")
+    if user.role == Role.receptionist:
+        prices = {t.code: t.amount_cents for t in db.scalars(
+            select(Tariff).where(Tariff.practice_id == user.practice_id))}
+        if body.medical_aid_estimate_cents is not None or any(
+                prices.get(line.code) != line.unit_cents for line in body.lines or []):
+            raise HTTPException(403, "Reception can add items from the price list only. "
+                                     "Ask billing to change a price.")
     if body.lines is not None:
         inv.lines.clear()
         inv.lines.extend(InvoiceLine(**line.model_dump()) for line in body.lines)
     if body.medical_aid_estimate_cents is not None:
         inv.medical_aid_estimate_cents = body.medical_aid_estimate_cents
+    elif body.lines is not None:
+        c = db.get(Consultation, inv.consultation_id) if inv.consultation_id else None
+        inv.medical_aid_estimate_cents = estimate_medical_aid(db, inv, c.bill_to if c else "private")
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="update",
                  entity="invoice", entity_id=inv.id)
     db.commit()
@@ -174,7 +197,7 @@ def record_payment(invoice_id: str, body: PaymentIn, user: Cashier, db: DB):
     inv.payments.append(Payment(practice_id=user.practice_id, amount_cents=body.amount_cents,
                                 method=method, reference=body.reference, received_by=user.id))
     if method == PaymentMethod.medical_aid:
-        inv.claim_status = "paid" if paid_cents(inv) + body.amount_cents >= total_cents(inv) \
+        inv.claim_status = "paid" if paid_cents(inv) >= total_cents(inv) \
             else "partially_paid"
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="payment",
                  entity="invoice", entity_id=inv.id,

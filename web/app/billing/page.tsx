@@ -3,6 +3,7 @@
 import Pill from "../Pill";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import InvoiceItems from "../InvoiceItems";
 import StaffNav from "../StaffNav";
 import { api, formatDate, label, rands, type Invoice } from "@/lib/api";
 import { CLAIM_REJECTION_REASONS } from "@/lib/options";
@@ -86,7 +87,7 @@ export default function Billing() {
             <table><tbody>
               {invoices.filter((i) => !search.trim() || `${i.patient_name} ${i.number}`.toLowerCase().includes(search.trim().toLowerCase())).map((i) => (
                 <InvoiceRow key={i.id} inv={i} expanded={open === i.id} isBilling={isBilling}
-                  role={me?.role} onToggle={() => setOpen(open === i.id ? null : i.id)} act={act} />
+                  role={me?.role} onChanged={load} onToggle={() => setOpen(open === i.id ? null : i.id)} act={act} />
               ))}
             </tbody></table>
           </section>
@@ -96,8 +97,8 @@ export default function Billing() {
   );
 }
 
-function InvoiceRow({ inv, expanded, isBilling, role, onToggle, act }: {
-  inv: Invoice; expanded: boolean; isBilling: boolean; role?: string; onToggle: () => void;
+function InvoiceRow({ inv, expanded, isBilling, role, onToggle, onChanged, act }: {
+  inv: Invoice; expanded: boolean; isBilling: boolean; role?: string; onToggle: () => void; onChanged: () => void;
   act: (path: string, body?: unknown) => void;
 }) {
   const [amount, setAmount] = useState("");
@@ -134,10 +135,10 @@ function InvoiceRow({ inv, expanded, isBilling, role, onToggle, act }: {
           <p>Date of service {formatDate(inv.service_date)}. ICD-10: {inv.icd10_codes.join(", ") || "—"}</p>
           {deadline && <p>{deadline}. <span className="muted">Medical aids may refuse claims sent later than four months
             after the date of service.</span></p>}
-          <table><tbody>
+          {inv.status === "draft" ? <InvoiceItems inv={inv} onSaved={onChanged} /> : <table><tbody>
             {inv.lines.map((l, i) => <tr key={i}><td>{l.code}</td><td>{l.description}</td><td>× {l.quantity}</td>
               <td>{rands(l.unit_cents * l.quantity)}</td></tr>)}
-          </tbody></table>
+          </tbody></table>}
           <p>Estimated medical aid portion {rands(inv.medical_aid_estimate_cents)}, estimated patient portion{" "}
             {rands(inv.patient_estimate_cents)} <span className="muted">(estimates until the medical aid responds)</span></p>
           {inv.payments.map((p) => <p key={p.id} className="muted">Paid {rands(p.amount_cents)} by {label(p.method)}
@@ -145,7 +146,7 @@ function InvoiceRow({ inv, expanded, isBilling, role, onToggle, act }: {
 
           {inv.status === "draft" && (
             <p className="row">
-              {canApprove && <button onClick={() => act(`/invoices/${inv.id}/approve`)}>Approve invoice</button>}
+              {canApprove && <button disabled={inv.lines.length === 0} onClick={() => act(`/invoices/${inv.id}/approve`)}>Approve invoice</button>}
               {isBilling && <button className="danger" onClick={() => act(`/invoices/${inv.id}/void`)}>Void</button>}
             </p>
           )}

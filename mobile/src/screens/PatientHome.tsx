@@ -35,6 +35,7 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
   const [family, setFamily] = useState<Patient[]>([]);
   const [appts, setAppts] = useState<Appointment[]>([]);
   const [balance, setBalance] = useState(0);
+  const [withAid, setWithAid] = useState(0);
   const [view, setView] = useState<View_>("home");
   const [refreshing, setRefreshing] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -47,9 +48,9 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
         api<Me>("/portal/me", {}, token),
         api<Patient[]>("/portal/me/family", {}, token),
         api<Appointment[]>("/portal/appointments", {}, token),
-        api<{ balance_cents: number }>("/portal/statement", {}, token),
+        api<{ balance_cents: number; awaiting_medical_aid_cents: number }>("/portal/statement", {}, token),
       ]);
-      setMe(m); setFamily(f); setAppts(a); setBalance(st.balance_cents);
+      setMe(m); setFamily(f); setAppts(a); setBalance(st.balance_cents); setWithAid(st.awaiting_medical_aid_cents);
       // Buzz the phone when a nurse or doctor calls the patient in, while the app is open.
       // (A push notification does this when the app is closed, in a store build.)
       for (const x of a) {
@@ -187,7 +188,8 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
       <Section>
         <Text style={s.muted}>Amount you owe the practice</Text>
         <Text style={[s.h1, { color: balance > 0 ? c.ink : c.done }]}>R {(balance / 100).toFixed(2)}</Text>
-        <Text style={s.muted}>{balance > 0 ? "Pay at reception by card, cash or EFT." : "You're all paid up."}</Text>
+        <Text style={s.muted}>{balance > 0 ? "Pay at reception by card, cash or EFT." : "Nothing to pay now."}</Text>
+        {withAid > 0 && <Text style={s.body}>R {(withAid / 100).toFixed(2)} has been sent to your medical aid. You only pay what they don&apos;t cover.</Text>}
       </Section>
 
       {family.length > 0 && (
@@ -303,6 +305,7 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
   const [doctorId, setDoctorId] = useState<string>();
   const [day, setDay] = useState(nextDays(2)[1]);
   const [slots, setSlots] = useState<string[] | null>(null);
+  const [closed, setClosed] = useState("");
   const [visitType, setVisitType] = useState(PATIENT_VISIT_TYPES[0]);
   const [picked, setPicked] = useState<string | null>(null);
   const [booked, setBooked] = useState<Appointment | null>(null);
@@ -320,6 +323,11 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
     setSlots(null);
     api<string[]>(`/portal/availability?practitioner_id=${doctorId}&day=${isoDay(day)}`, {}, token)
       .then(setSlots).catch(() => setSlots([]));
+    setClosed("");
+    let current = true;
+    api<{ reason: string | null }>(`/portal/availability/closed?practitioner_id=${doctorId}&day=${isoDay(day)}`, {}, token)
+      .then((r) => { if (current) setClosed(r.reason ?? ""); }).catch(() => {});
+    return () => { current = false; };
   }, [doctorId, day, token]);
 
   async function book(slot: string) {
@@ -396,7 +404,7 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
       </ScrollView>
       <Text style={s.label}>Time</Text>
       {slots === null && <ActivityIndicator color={c.primary} />}
-      {slots?.length === 0 && <Text style={s.muted}>No open times on this day. Try another day or doctor.</Text>}
+      {slots?.length === 0 && <Text style={closed ? s.notice : s.muted}>{closed || "No open times left on this day."} Try another day or doctor.</Text>}
       <View style={[s.row, { flexWrap: "wrap" }]}>
         {slots?.map((slot) => (
           <Pressable key={slot} accessibilityRole="button" onPress={() => setPicked(slot)}

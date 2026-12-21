@@ -110,6 +110,7 @@ export default function RegisterPatient() {
         {result ? (
           <div className="card">
             <p className="ok">Registered {result.patient.first_name} {result.patient.last_name}.</p>
+            {!consent && <p className="notice">Consent isn&apos;t recorded yet. Ask for it as soon as the patient can give it, then record it on their profile.</p>}
             <p className="row">
               <Link href={`/book?patient=${result.patient.id}`}><button>Book an appointment</button></Link>
               <Link href={`/patients/${result.patient.id}`}><button className="secondary">Open profile</button></Link>
@@ -223,6 +224,7 @@ export default function RegisterPatient() {
                 checked={consent} onChange={(e) => setConsent(e.target.checked)} />
               The patient has given consent (POPIA) for the practice to process their information.
             </label>
+            {!consent && <p className="muted" style={{ margin: "0.3rem 0" }}>Leave this empty only if they can&apos;t consent now, for example in an emergency.</p>}
             {error && <p className="error">{error}</p>}
             <p><button type="submit" disabled={!!idProblem}>Register</button></p>
           </form>

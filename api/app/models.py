@@ -115,6 +115,8 @@ class StaffUser(Base):
     hpcsa_number: Mapped[str | None] = mapped_column(String(20))
     qualification: Mapped[str | None] = mapped_column(String(100))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Public holidays are closed for booking unless the doctor chooses to work them.
+    works_public_holidays: Mapped[bool | None] = mapped_column(Boolean, default=False)
 
 
 class Patient(Base):
@@ -197,6 +199,11 @@ class Appointment(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
     patient: Mapped[Patient] = relationship(back_populates="appointments")
+    practitioner: Mapped["StaffUser | None"] = relationship()
+
+    @property
+    def practitioner_name(self) -> str:
+        return self.practitioner.full_name if self.practitioner else ""
 
     @property
     def patient_name(self) -> str:
@@ -292,6 +299,22 @@ class PractitionerSchedule(Base):
     start_time: Mapped[time] = mapped_column(Time)
     end_time: Mapped[time] = mapped_column(Time)
     slot_minutes: Mapped[int] = mapped_column(Integer, default=15)
+
+
+class DayOff(Base):
+    """Days a doctor is away, or, without a ``practitioner_id``, days the whole
+    practice is closed. Both dates are included."""
+
+    __tablename__ = "days_off"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    practice_id: Mapped[str] = mapped_column(ForeignKey("practices.id"), index=True)
+    practitioner_id: Mapped[str | None] = mapped_column(ForeignKey("staff_users.id"), index=True)
+    first_day: Mapped[date] = mapped_column(Date)
+    last_day: Mapped[date] = mapped_column(Date)
+    # For staff only: patients just see that the doctor is away.
+    reason: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
 
 class ConsultationStatus(str, enum.Enum):

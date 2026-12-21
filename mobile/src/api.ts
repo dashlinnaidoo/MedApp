@@ -16,6 +16,7 @@ export type Appointment = {
   status: string;
   reference: string;
   patient_name?: string;
+  practitioner_name?: string;
   called_at?: string | null; called_to?: "nurse" | "doctor" | null; called_by_name?: string | null;
   called_room?: string | null; calendar_path?: string;
 };

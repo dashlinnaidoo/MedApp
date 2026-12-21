@@ -4,11 +4,11 @@ import secrets
 from datetime import datetime, time, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .models import Appointment, AppointmentStatus, Patient
+from .models import Appointment, AppointmentStatus, Patient, StaffUser
 
 WAITING = (AppointmentStatus.checked_in, AppointmentStatus.with_nurse, AppointmentStatus.ready_for_doctor)
 _REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I confusion
@@ -57,6 +57,36 @@ def estimate_wait(queue: list[Appointment], appt: Appointment) -> int:
             break
         ahead += a.duration_minutes
     return ahead
+
+
+def reserve_calendar(db: Session, doctor_id: str) -> None:
+    """Make bookings for one doctor wait for each other until commit, so two
+    people (or a double tap) can't both be given the same open slot. The write
+    changes nothing; it takes the lock on PostgreSQL and SQLite alike."""
+    db.execute(update(StaffUser).where(StaffUser.id == doctor_id)
+               .values(full_name=StaffUser.full_name)
+               .execution_options(synchronize_session=False))
+
+
+def reserve_patient(db: Session, patient_id: str) -> None:
+    """The same lock for one patient, so two taps can't book them in two places."""
+    db.execute(update(Patient).where(Patient.id == patient_id).values(first_name=Patient.first_name)
+               .execution_options(synchronize_session=False))
+
+
+def ensure_number_free(db: Session, practice_id: str, mobile: str | None, message: str,
+                       ignore_id: str | None = None) -> None:
+    """A cellphone number is how a patient signs in, so only one main patient may
+    have it. Dependants are reached through their main member's number."""
+    if not mobile:
+        return
+    owner = db.scalar(select(Patient).where(
+        Patient.practice_id == practice_id, Patient.mobile_number == mobile,
+        Patient.guardian_patient_id.is_(None), Patient.id != (ignore_id or "")).limit(1))
+    if owner is not None:
+        from fastapi import HTTPException
+
+        raise HTTPException(409, message.format(name=f"{owner.first_name} {owner.last_name}"))
 
 
 def ensure_doctor_free(db: Session, doctor_id: str | None, appt: Appointment) -> None:

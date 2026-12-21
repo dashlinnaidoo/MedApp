@@ -138,7 +138,7 @@ function SignIn({ onToken }: { onToken: (t: string) => void }) {
 function Home({ token, onExpired, onBook }: { token: string; onExpired: () => void; onBook: () => void }) {
   const [appts, setAppts] = useState<Appointment[]>([]);
   const [visits, setVisits] = useState<PortalVisit[]>([]);
-  const [statement, setStatement] = useState<{ invoices: Invoice[]; balance_cents: number } | null>(null);
+  const [statement, setStatement] = useState<{ invoices: Invoice[]; balance_cents: number; awaiting_medical_aid_cents: number } | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -232,12 +232,17 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
         <p style={{ fontSize: "1.4rem", margin: 0 }}><strong>{rands(statement?.balance_cents ?? 0)}</strong></p>
         <p className="muted">{(statement?.balance_cents ?? 0) > 0
           ? "Still to pay. Pay at reception by card, cash or EFT."
-          : "Nothing owing. Thank you."}</p>
+          : "Nothing to pay now. Thank you."}</p>
+        {(statement?.awaiting_medical_aid_cents ?? 0) > 0 && (
+          <p>{rands(statement!.awaiting_medical_aid_cents)} has been sent to your medical aid. You only pay what
+            they don&apos;t cover.</p>
+        )}
         {statement && statement.invoices.length > 0 && (
           <table><thead><tr><th>Invoice</th><th>Date</th><th>Total</th><th>Still to pay</th></tr></thead><tbody>
             {statement.invoices.map((i) => (
               <tr key={i.id}><td>{i.number}</td><td>{formatDate(i.created_at)}</td>
-                <td>{rands(i.total_cents)}</td><td>{rands(i.balance_cents)}</td></tr>
+                <td>{rands(i.total_cents)}</td><td>{i.awaiting_medical_aid_cents > 0 && <div className="muted">With medical aid</div>}
+                  {rands(i.balance_cents - i.awaiting_medical_aid_cents)}</td></tr>
             ))}
           </tbody></table>
         )}
@@ -278,6 +283,7 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
   const days = Array.from({ length: 21 }, (_, i) => dayKey(new Date(Date.now() + i * 86400000)));
   const [day, setDay] = useState(days[1]);
   const [slots, setSlots] = useState<string[] | null>(null);
+  const [closed, setClosed] = useState("");
   const [visitType, setVisitType] = useState(PATIENT_VISIT_TYPES[0]);
   const [picked, setPicked] = useState<string | null>(null);
   const [booked, setBooked] = useState<Appointment | null>(null);
@@ -294,6 +300,11 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
     setSlots(null);
     api<string[]>(`/portal/availability?practitioner_id=${doctorId}&day=${day}`, {}, token)
       .then(setSlots).catch(() => setSlots([]));
+    setClosed("");
+    let current = true;
+    api<{ reason: string | null }>(`/portal/availability/closed?practitioner_id=${doctorId}&day=${day}`, {}, token)
+      .then((r) => { if (current) setClosed(r.reason ?? ""); }).catch(() => {});
+    return () => { current = false; };
   }, [token, doctorId, day]);
 
   async function book(slot: string) {
@@ -351,7 +362,7 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
       </div>
       <h3>Time</h3>
       {slots === null && <p className="muted">Checking open times…</p>}
-      {slots?.length === 0 && <p className="muted">No open times on this day. Try another day or doctor.</p>}
+      {slots?.length === 0 && <p className={closed ? "notice" : "muted"}>{closed || "No open times left on this day."} Try another day or doctor.</p>}
       <div className="slots">
         {slots?.map((s) => <button key={s} className={picked === s ? "" : "secondary"} onClick={() => setPicked(s)}>{formatTime(s)}</button>)}
       </div>

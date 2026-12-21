@@ -120,8 +120,8 @@ export default function PatientSignUp({ onSignedIn, onBack }: {
   function checkDetails() {
     if (!f.first_name.trim() || !f.last_name.trim()) return setError("Please fill in your first name and surname.");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date_of_birth)) return setError("Please type your ID number, or your date of birth as YYYY-MM-DD.");
-    if (f.id_number && !parseSaId(f.id_number) && /^\d{13}$/.test(f.id_number.replace(/\s/g, ""))) {
-      return setError("That ID number doesn't look right. Please check it.");
+    if (f.id_number.trim() && !parseSaId(f.id_number)) {
+      return setError("That ID number doesn't look right. An SA ID has 13 digits. If you don't have one, leave it empty.");
     }
     go("medical");
   }

@@ -43,6 +43,8 @@ Phase 2 adds.
 **Reception**
 - Today's list and live waiting room, updating on every screen as patients move through
 - Book from doctors' open slots, phone bookings, walk-ins, no-shows
+- South African public holidays, doctors' days off and practice closures can't be booked; patients already
+  booked at those times are listed under **Bookings to move**
 - Register patients (with duplicate warnings and POPIA consent) and their dependants
 - Waiting-room kiosk: patients check in with their booking code or ID number
 
@@ -52,6 +54,8 @@ Phase 2 adds.
 - Nurses record vitals and symptoms; only doctors diagnose, prescribe and sign
 - Every change is versioned. Changing a signed record needs a reason.
 - Patient medical timeline with allergy alerts
+- **My calendar** (website and phone app): the doctor sets working days and hours, adds days off and
+  chooses whether to work on public holidays
 - Printable consultation summary, prescription (Medicines Act reg 33) and medical certificate (HPCSA
   rule 16: fitness for work, and the illness shown only with the patient's consent)
 
@@ -79,7 +83,8 @@ Phase 2 adds.
   shares it with a plain-language message; the SMS only says results are ready, never the values
 
 **Billing**
-- Signing a consultation creates a draft invoice from the practice price list
+- Signing a consultation creates a draft invoice from the practice price list. If the doctor typed
+  the procedures without codes, reception or billing adds the price list items
 - Approve, void, record payments (card, cash, EFT, medical aid), with protection against
   duplicate payments and overpayments
 - Estimated medical aid and patient portions, kept separate from confirmed claim results
@@ -90,7 +95,7 @@ Phase 2 adds.
 **Practice manager**
 - Practice details (address, practice number, VAT number) and each clinician's HPCSA or SANC number
   and qualification, which print on prescriptions and medical certificates as South African law requires
-- Add and deactivate staff, set roles and doctors' working hours
+- Add and deactivate staff, set roles and any doctor's calendar, and close the whole practice for a day
 - Authenticator-app MFA for any staff member
 
 **Phone app** starts by asking "patient" or "doctor or nurse"
@@ -182,7 +187,7 @@ Schema changes are made with Alembic: change `app/models.py`, then
 
 ## Tests
 ```powershell
-cd api; pytest                  # 29 tests: roles, data separation, consultations, billing, booking, reminders, documents
+cd api; pytest                  # 101 tests: roles, data separation, consultations, billing, booking, days off, reminders, documents, full visit walkthroughs
 cd web; npm run build
 cd mobile; npm run typecheck
 ```

@@ -80,8 +80,7 @@ def _draft_or_approved(db: Session, user: StaffUser, invoice_id: str) -> Invoice
     if inv.status == InvoiceStatus.void:
         raise HTTPException(409, "This invoice was voided")
     if not inv.lines:
-        raise HTTPException(422, "The invoice has no price list codes yet. Billing can add them on the "
-                                 "Billing page from the doctor's procedures.")
+        raise HTTPException(422, "Add the price list items first, from the procedures the doctor wrote.")
     if inv.status == InvoiceStatus.draft:
         inv.status = InvoiceStatus.approved
         inv.approved_by, inv.approved_at = user.id, datetime.now(timezone.utc)

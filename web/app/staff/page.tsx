@@ -1,36 +1,36 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import StaffNav from "../StaffNav";
-import { api, label, type Practice, type Role } from "@/lib/api";
+import { DaysOff } from "../WorkCalendar";
+import { api, label, type DayOff, type Practice, type Role } from "@/lib/api";
 import { useStaff } from "@/lib/useStaff";
 
 type StaffRow = { id: string; email: string; full_name: string; role: Role; is_active: boolean; mfa_enabled: boolean;
   hpcsa_number: string | null; qualification: string | null };
 const isClinician = (r: string) => r === "doctor" || r === "nurse";
 const EMPTY_FORM = { email: "", full_name: "", role: "receptionist", password: "", hpcsa_number: "", qualification: "" };
-type Block = { weekday: number; start_time: string; end_time: string; slot_minutes: number };
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const ROLES: Role[] = ["doctor", "nurse", "receptionist", "billing_admin", "practice_manager"];
 
 export default function StaffAdmin() {
   const me = useStaff();
   const [rows, setRows] = useState<StaffRow[]>([]);
   const [form, setForm] = useState(EMPTY_FORM);
-  const [editing, setEditing] = useState<StaffRow | null>(null);
   const [reg, setReg] = useState<StaffRow | null>(null);
   const [practice, setPractice] = useState<Practice | null>(null);
-  const [blocks, setBlocks] = useState<Block[]>([]);
+  const [closed, setClosed] = useState<DayOff[]>([]);
   const [mfa, setMfa] = useState<{ secret: string; otpauth_uri: string } | null>(null);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
 
   const load = useCallback(() => api<StaffRow[]>("/staff").then(setRows).catch((e) => setError(e.message)), []);
+  const loadClosed = useCallback(() => api<DayOff[]>("/days-off").then(setClosed).catch((e) => setError(e.message)), []);
   useEffect(() => {
     if (!me) return;
-    load();
+    load(); loadClosed();
     api<Practice>("/practice").then(setPractice).catch((e) => setError(e.message));
-  }, [me, load]);
+  }, [me, load, loadClosed]);
 
   async function savePractice(e: React.FormEvent) {
     e.preventDefault(); setError(""); setMsg("");
@@ -67,18 +67,11 @@ export default function StaffAdmin() {
     } catch (err) { setError((err as Error).message); }
   }
 
-  async function openSchedule(s: StaffRow) {
-    setEditing(s);
-    const b = await api<Block[]>(`/staff/${s.id}/schedule`);
-    setBlocks(b.map((x) => ({ ...x, start_time: x.start_time.slice(0, 5), end_time: x.end_time.slice(0, 5) })));
-  }
-
-  async function saveSchedule() {
+  async function runClosed(done: string, work: () => Promise<unknown>) {
     setError(""); setMsg("");
-    try {
-      await api(`/staff/${editing!.id}/schedule`, { method: "PUT", body: JSON.stringify(blocks) });
-      setMsg("Working hours saved."); setEditing(null);
-    } catch (err) { setError((err as Error).message); }
+    try { await work(); setMsg(done); await loadClosed(); return true; }
+    catch (err) { setError((err as Error).message); return false; }
+    finally { window.scrollTo({ top: 0, behavior: "smooth" }); }  // the message is at the top
   }
 
   return (
@@ -124,7 +117,7 @@ export default function StaffAdmin() {
                   <td>{s.mfa_enabled ? "On" : "Off"}</td>
                   <td className="row" style={{ gap: 4 }}>
                     {isClinician(s.role) && <>
-                      <button className="small secondary" onClick={() => openSchedule(s)}>Working hours</button>
+                      {s.role === "doctor" && <Link href={`/calendar?staff=${s.id}`}><button className="small secondary">Calendar</button></Link>}
                       <button className="small secondary" onClick={() => setReg(s)}>Registration</button>
                     </>}
                     {s.id !== me?.id && (
@@ -161,28 +154,8 @@ export default function StaffAdmin() {
           </form>
         )}
 
-        {editing && (
-          <section className="card">
-            <h2>Working hours: {editing.full_name}</h2>
-            {blocks.map((b, i) => (
-              <div className="row" key={i}>
-                <select value={b.weekday} onChange={(e) => setBlocks(blocks.map((x, j) => j === i ? { ...x, weekday: Number(e.target.value) } : x))}>
-                  {DAYS.map((d, n) => <option key={d} value={n}>{d}</option>)}
-                </select>
-                <input type="time" value={b.start_time} onChange={(e) => setBlocks(blocks.map((x, j) => j === i ? { ...x, start_time: e.target.value } : x))} />
-                <input type="time" value={b.end_time} onChange={(e) => setBlocks(blocks.map((x, j) => j === i ? { ...x, end_time: e.target.value } : x))} />
-                <select value={b.slot_minutes} onChange={(e) => setBlocks(blocks.map((x, j) => j === i ? { ...x, slot_minutes: Number(e.target.value) } : x))}>
-                  {[10, 15, 20, 30, 45, 60].map((m) => <option key={m} value={m}>{m}-minute slots</option>)}
-                </select>
-                <button className="small secondary" style={{ flex: "0 0 auto" }} onClick={() => setBlocks(blocks.filter((_, j) => j !== i))}>Remove</button>
-              </div>
-            ))}
-            <p className="row">
-              <button className="secondary" onClick={() => setBlocks([...blocks, { weekday: 0, start_time: "08:00", end_time: "17:00", slot_minutes: 15 }])}>Add hours</button>
-              <button onClick={saveSchedule}>Save</button>
-            </p>
-          </section>
-        )}
+        <DaysOff title="Days the practice is closed" rows={closed} run={runClosed}
+          help="For days when no doctor can be booked, such as an election day or a year-end closure. Public holidays are closed already." />
 
         <form className="card" onSubmit={add}>
           <h2>Add a staff member</h2>

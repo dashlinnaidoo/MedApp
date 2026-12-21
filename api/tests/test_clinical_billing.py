@@ -25,8 +25,8 @@ def setup_team(client, db, practice):
     return {k: login(client, f"{k}@a.test") for k in ("doc", "nurse", "bill", "mgr", "desk")}
 
 
-def booked_patient(client, h):
-    pid = client.post("/patients", json=PATIENT, headers=h["desk"]).json()["patient"]["id"]
+def booked_patient(client, h, **changes):
+    pid = client.post("/patients", json={**PATIENT, **changes}, headers=h["desk"]).json()["patient"]["id"]
     appt = client.post("/appointments", json={"patient_id": pid, "starts_at": soon()},
                        headers=h["desk"]).json()
     return pid, appt

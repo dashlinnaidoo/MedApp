@@ -23,6 +23,8 @@ LABELS = {
     "id_number": "ID number", "mobile_number": "Cellphone number", "email": "Email",
     "sick_note_days": "Sick note days", "amount_cents": "Amount", "unit_cents": "Price",
     "quantity": "Quantity", "duration_minutes": "Length of the appointment", "starts_at": "Appointment time",
+    "first_day": "First day off", "last_day": "Last day off",
+    "start_time": "Start time", "end_time": "End time", "slot_minutes": "Length of a visit",
     "password": "Password", "reason": "Reason", "data_base64": "File", "code": "Code",
 }
 
@@ -73,8 +75,12 @@ def _message(err: dict) -> tuple[str, str]:
         return field, f"{label} is too long (at most {ctx.get('max_length')} characters)."
     if kind.startswith(("date", "datetime")):
         return field, f"{label} isn't a valid date."
+    if kind == "int_from_float":
+        return field, f"{label} must be a whole number."
     if kind.startswith(("int", "float", "decimal")):
         return field, f"{label} must be a number."
+    if kind == "value_error" and isinstance(ctx.get("error"), schemas.FormError):
+        return field, str(ctx["error"])  # already written for people
     if kind in ("value_error",) and "email" in err.get("msg", "").lower():
         return field, f"{label} isn't a valid email address."
     if kind == "literal_error" or kind == "enum":

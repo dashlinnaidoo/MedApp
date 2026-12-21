@@ -232,3 +232,18 @@ td.flag-bad { color: var(--alert); }
 .doc-meta dd { margin: 0; }
 .deadline-soon { color: var(--waiting); font-weight: 700; }
 .deadline-past { color: var(--alert); font-weight: 700; }
+
+/* The day sheet has one more column than fits comfortably, so its buttons wrap under each other. */
+.day-sheet td:last-child { min-width: 210px; }
+.day-sheet td:last-child button, .day-sheet td:last-child a { white-space: nowrap; }
+.day-sheet td:last-child button { margin: 2px 6px 2px 0 !important; }
+
+/* A doctor's working days: the day on the left, its hours on the right. */
+.work-day { display: grid; grid-template-columns: 150px 1fr; gap: 0.75rem; align-items: start; padding: 0.6rem 0; border-top: 1px solid var(--line); }
+.work-day > label { margin: 0.5rem 0 0; }
+.work-day > label input { width: auto; margin-right: 6px; }
+.work-day > div > .muted { display: inline-block; padding: 0.5rem 0; }
+.work-day .hours { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.4rem; }
+.work-day .hours input { width: 130px; }
+.work-day .hours select { width: 150px; }
+@media (max-width: 560px) { .work-day { grid-template-columns: 1fr; gap: 0.25rem; } }

@@ -16,6 +16,14 @@ from app.security import hash_password
 TEST_DB = os.environ.get("TEST_DATABASE_URL")
 
 
+@pytest.fixture(autouse=True)
+def ordinary_days(request, monkeypatch):
+    """Tests book "today" and "tomorrow", so treat every day as a normal one,
+    or they would fail around Christmas. Tests about holidays opt out."""
+    if "public_holidays" not in request.keywords:
+        monkeypatch.setattr("app.scheduling.holiday_name", lambda day: None)
+
+
 @pytest.fixture()
 def db_session():
     if TEST_DB:

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
-import { api, type Appointment } from "../api";
+import { allergyClash } from "../allergies";
+import { api, type Appointment, type Patient } from "../api";
 import { ScanForm, uploadDoc, KIND, type Doc } from "../documents";
 import { FOLLOW_UPS, RX_DOSES, RX_DURATIONS, RX_FREQUENCIES, SICK_NOTE_DAYS } from "../options";
 import { Button, Field, Header, Pick, Section, c, s } from "../ui";
@@ -57,6 +58,9 @@ export default function Consultation({ token, appointment, role, onBack }: {
   const [reason, setReason] = useState("");
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
+  const [allergies, setAllergies] = useState<string[] | null>(null);
+  // Buttons wait for the last tap to finish, so a double tap can't sign twice.
+  const [busy, setBusy] = useState(false);
   const isDoctor = role === "doctor";
   const [scanning, setScanning] = useState(false);
   const [scans, setScans] = useState<Doc[]>([]);
@@ -71,6 +75,11 @@ export default function Consultation({ token, appointment, role, onBack }: {
   }, [appointment.id, token, isDoctor]);
 
   useEffect(() => {
+    api<Patient>(`/patients/${appointment.patient_id}`, {}, token).then((p) => setAllergies(p.allergies ?? []))
+      .catch(() => setError("Couldn't load the patient's allergies. Check their file before prescribing."));
+  }, [appointment.patient_id, token]);
+
+  useEffect(() => {
     if (q.trim().length < 2) { setHits([]); return; }
     const t = setTimeout(() => api<Code[]>(`/icd10?q=${encodeURIComponent(q)}`, {}, token).then(setHits).catch(() => {}), 250);
     return () => clearTimeout(t);
@@ -83,6 +92,12 @@ export default function Consultation({ token, appointment, role, onBack }: {
 
   const signed = saved.status === "signed";
   const set = <K extends keyof Consult>(k: K, v: Consult[K]) => setD({ ...d, [k]: v });
+
+  const run = (fn: () => Promise<unknown>) => async () => {
+    if (busy) return;
+    setBusy(true);
+    try { await fn(); } finally { setBusy(false); }
+  };
 
   async function save(): Promise<boolean> {
     setError(""); setMsg("");
@@ -129,7 +144,7 @@ export default function Consultation({ token, appointment, role, onBack }: {
     const parts: string[] = [];
     if (x.diagnoses.length) parts.push(`What we found: ${x.diagnoses.map((y) => y.description || y.code).join("; ")}.`);
     if (x.treatment_plan.trim()) parts.push(`What to do: ${x.treatment_plan.trim()}`);
-    const meds = x.prescriptions.filter((r) => r.medicine)
+    const meds = x.prescriptions.filter((r) => r.medicine.trim())
       .map((r) => [r.medicine, [r.dose, r.frequency?.toLowerCase()].filter(Boolean).join(" "), r.duration ? `for ${r.duration}` : ""]
         .filter(Boolean).join(", "));
     if (meds.length) parts.push(`Medicine: ${meds.join("; ")}.`);
@@ -142,6 +157,9 @@ export default function Consultation({ token, appointment, role, onBack }: {
     <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
       <Header eyebrow={signed ? "Signed consultation" : isDoctor ? "Consultation" : "Nursing observations"}
         title={appointment.patient_name ?? "Patient"} subtitle={`Version ${saved.version}`} />
+      {!!allergies?.length && (
+        <Section title="Allergies" tone="alert"><Text style={s.bold}>{allergies.join(", ")}</Text></Section>
+      )}
 
       <Section title={isDoctor && Object.keys(saved.vitals).length ? "Vitals (taken by the nurse)" : "Vitals"}>
         <View style={[s.row, { flexWrap: "wrap" }]}>
@@ -190,9 +208,11 @@ export default function Consultation({ token, appointment, role, onBack }: {
           <Section title="Prescription">
             {d.prescriptions.map((r, i) => {
               const put = (k: keyof Rx, v: string) => set("prescriptions", d.prescriptions.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+              const clash = allergyClash(r.medicine, allergies ?? []);
               return (
                 <View key={i} style={{ gap: 8, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: c.line }}>
                   <Field label="Medicine and strength" value={r.medicine} onChangeText={(v) => put("medicine", v)} />
+                  {!!clash && <Text style={[s.error, { fontWeight: "bold" }]}>Warning: the patient is allergic to {clash}.</Text>}
                   <Pick label="Dose" options={RX_DOSES} value={r.dose} onChange={(v) => put("dose", v)} other />
                   <Pick label="How often" options={RX_FREQUENCIES} value={r.frequency ?? ""} onChange={(v) => put("frequency", v)} other />
                   <Pick label="For how long" options={RX_DURATIONS} value={r.duration ?? ""} onChange={(v) => put("duration", v)} other />
@@ -270,10 +290,10 @@ export default function Consultation({ token, appointment, role, onBack }: {
 
       {(!signed || isDoctor) && (
         <Button title={signed ? "Save change" : "Save"} variant={isDoctor && !signed ? "secondary" : "primary"}
-          onPress={save} disabled={signed && !reason} />
+          onPress={run(save)} disabled={busy || (signed && !reason)} />
       )}
-      {isDoctor && !signed && <Button title="Sign and finish" onPress={sign} />}
-      {!isDoctor && !signed && <Button title="Vitals done: send to the doctor" onPress={vitalsDone} />}
+      {isDoctor && !signed && <Button title={busy ? "Working…" : "Sign and finish"} onPress={run(sign)} disabled={busy} />}
+      {!isDoctor && !signed && <Button title="Vitals done: send to the doctor" onPress={run(vitalsDone)} disabled={busy} />}
       {!isDoctor && <Text style={s.muted}>The doctor adds the diagnosis, treatment and prescription.</Text>}
       <Button title="Back" variant="quiet" onPress={onBack} />
     </ScrollView>
