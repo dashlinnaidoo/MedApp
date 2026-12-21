@@ -14,9 +14,11 @@ from fastapi import WebSocket
 class QueueHub:
     def __init__(self) -> None:
         self._clients: dict[str, set[WebSocket]] = defaultdict(set)
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     async def connect(self, practice_id: str, ws: WebSocket) -> None:
         await ws.accept()
+        self._loop = asyncio.get_running_loop()
         self._clients[practice_id].add(ws)
 
     def disconnect(self, practice_id: str, ws: WebSocket) -> None:
@@ -33,12 +35,15 @@ class QueueHub:
             self.disconnect(practice_id, ws)
 
     def notify(self, practice_id: str, event: dict) -> None:
-        """Fire-and-forget broadcast from sync code paths."""
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return
-        loop.create_task(self.broadcast(practice_id, event))
+        """Fire-and-forget broadcast from sync code paths.
+
+        The API's endpoints are plain functions, which FastAPI runs in worker
+        threads with no event loop of their own, so the message is handed to
+        the loop the screens are connected on.
+        """
+        if self._loop is None or self._loop.is_closed() or not self._clients.get(practice_id):
+            return  # nobody is watching
+        asyncio.run_coroutine_threadsafe(self.broadcast(practice_id, event), self._loop)
 
 
 hub = QueueHub()

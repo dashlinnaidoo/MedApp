@@ -1,9 +1,10 @@
+import re
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import audit
@@ -62,18 +63,27 @@ def register_patient(body: PatientIn, user: Staff, db: DB):
 
 @router.get("", response_model=list[PatientOut])
 def search_patients(user: Staff, db: DB, q: Annotated[str, Query(min_length=2)]):
-    like = f"%{q.lower()}%"
+    # Names in any order ("Nkosi Thabo"), and numbers however they're typed:
+    # "082 000 0003" finds +27820000003.
+    words = q.lower().split()
+    if not words:
+        return []
+    joined = "".join(words)
+    full_name = func.lower(Patient.first_name + " " + Patient.last_name)
+    matches = [
+        and_(*(full_name.contains(w, autoescape=True) for w in words)),
+        func.lower(Patient.id_number).contains(joined, autoescape=True),
+        func.lower(Patient.medical_aid_number).contains(joined, autoescape=True),
+    ]
+    phone = re.sub(r"[^\d]", "", q)
+    if len(phone) >= 3 and re.fullmatch(r"[\d\s+()-]+", q):
+        matches.append(Patient.mobile_number.contains(phone))
+        if phone.startswith("0"):
+            matches.append(Patient.mobile_number.startswith("+27" + phone[1:]))
     stmt = (
         select(Patient)
-        .where(
-            Patient.practice_id == user.practice_id,
-            or_(
-                func.lower(Patient.first_name + " " + Patient.last_name).like(like),
-                Patient.id_number.like(like),
-                Patient.mobile_number.like(like),
-                Patient.medical_aid_number.like(like),
-            ),
-        )
+        .where(Patient.practice_id == user.practice_id, or_(*matches))
+        .order_by(Patient.last_name, Patient.first_name)
         .limit(25)
     )
     return list(db.scalars(stmt))

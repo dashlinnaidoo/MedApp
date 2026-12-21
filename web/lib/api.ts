@@ -35,6 +35,7 @@ export type Appointment = {
   reference: string;
   checked_in_at: string | null;
   patient_name: string;
+  practitioner_name?: string;
   called_at?: string | null; called_to?: "nurse" | "doctor" | null; called_by_name?: string | null;
   called_room?: string | null; has_medical_aid?: boolean; medical_aid_verified?: boolean; calendar_path?: string;
 };
@@ -139,6 +140,8 @@ export type Invoice = {
   icd10_codes: string[]; lines: { code: string; description: string; quantity: number; unit_cents: number }[];
   payments: { id: string; amount_cents: number; method: string; reference: string | null; received_at: string }[];
   total_cents: number; paid_cents: number; balance_cents: number;
+  /** The part of the balance the medical aid has been asked for and hasn't answered yet. */
+  awaiting_medical_aid_cents: number;
   medical_aid_estimate_cents: number; patient_estimate_cents: number; claim_status: string; claim_note: string | null; service_date: string; claim_deadline: string; created_at: string;
 };
 
@@ -234,6 +237,12 @@ export const CASHIER: Role[] = ["billing_admin", "practice_manager", "receptioni
 
 export function rands(cents: number) {
   return `R ${(cents / 100).toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** "Wed, 23 Dec 2026 at 09:15" */
+export function formatWhen(iso: string) {
+  const day = new Date(iso).toLocaleDateString("en-ZA", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: TIME_ZONE });
+  return `${day} at ${formatTime(iso)}`;
 }
 
 export function formatDate(iso: string) {

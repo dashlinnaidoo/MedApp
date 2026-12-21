@@ -107,11 +107,23 @@ def set_status(appointment_id: str, body: StatusIn, user: Staff, db: DB):
     if appt is None or appt.practice_id != user.practice_id:
         raise HTTPException(404, "Appointment not found")
     old = appt.status
+    if old == AppointmentStatus.completed and body.status != old:
+        raise HTTPException(409, "This visit is finished, so its status can't change")
+    if old == AppointmentStatus.with_doctor and body.status == AppointmentStatus.checked_in:
+        # Back to the waiting room: keep the place after the nurse if vitals are done.
+        c = db.scalar(select(Consultation).where(Consultation.appointment_id == appt.id))
+        if c is not None and c.vitals:
+            body.status = AppointmentStatus.ready_for_doctor
     if body.status == AppointmentStatus.with_doctor and old != AppointmentStatus.with_doctor:
         ensure_doctor_free(db, appt.practitioner_id, appt)
     appt.status = body.status
     if body.status == AppointmentStatus.checked_in and appt.checked_in_at is None:
         appt.checked_in_at = datetime.now(timezone.utc)
+    if (body.status == AppointmentStatus.cancelled and old != body.status and body.reason != "Rescheduled"
+            and appt.starts_at > datetime.now(timezone.utc)):
+        # Moving a booking already sends the new time, so only a real cancellation does this.
+        send_to_patient(db, appt.patient, f"Your appointment on {local_when(appt.starts_at)} has been "
+                                          "cancelled. Call the practice or use the app to book another time.")
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="status",
                  entity="appointment", entity_id=appt.id,
                  detail={"from": old.value, "to": body.status.value,

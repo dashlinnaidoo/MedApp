@@ -1,9 +1,54 @@
-from datetime import date, datetime, time
+import re
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from .models import AppointmentStatus, BookingSource, ContactChannel, DocumentKind, ResultKind, Role
+from .phone import normalise_za_mobile
+
+
+class FormError(ValueError):
+    """A form problem whose message is already plain language, shown as it is."""
+
+
+class PersonChecks(BaseModel):
+    """Checks shared by every form that captures a patient's own details."""
+
+    @field_validator("first_name", "last_name", mode="before", check_fields=False)
+    @classmethod
+    def _trim_name(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+    @field_validator("date_of_birth", check_fields=False)
+    @classmethod
+    def _born_already(cls, v: date | None):
+        # A day's grace: just after midnight here it is still yesterday in UTC.
+        if v is not None and v > datetime.now(timezone.utc).date() + timedelta(days=1):
+            raise FormError("Date of birth can't be in the future.")
+        return v
+
+    @field_validator("id_number", check_fields=False)
+    @classmethod
+    def _id_without_spaces(cls, v: str | None):
+        return clean_id(v)
+
+    @field_validator("mobile_number", "proxy_mobile", check_fields=False)
+    @classmethod
+    def _real_mobile(cls, v: str | None, info):
+        if v is None or not v.strip():
+            return None
+        digits = normalise_za_mobile(v)
+        if not re.fullmatch(r"\+\d{9,15}", digits or ""):
+            whose = "The contact person's cellphone number" if info.field_name == "proxy_mobile" \
+                else "The cellphone number"
+            raise FormError(f"{whose} doesn't look right. Please check it, e.g. 082 123 4567.")
+        return v
+
+
+def clean_id(v: str | None) -> str | None:
+    """ID, passport and permit numbers are stored and looked up without spaces."""
+    return re.sub(r"\s", "", v) or None if v else None
 
 
 class ORM(BaseModel):
@@ -33,7 +78,7 @@ class StaffOut(ORM):
 
 
 # --- patients -----------------------------------------------------------
-class PatientIn(BaseModel):
+class PatientIn(PersonChecks):
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str = Field(min_length=1, max_length=100)
     date_of_birth: date
@@ -136,6 +181,7 @@ class AppointmentOut(ORM):
     id: str
     patient_id: str
     practitioner_id: str | None
+    practitioner_name: str = ""
     starts_at: datetime
     duration_minutes: int
     consultation_type: str
@@ -250,7 +296,7 @@ class PractitionerOut(BaseModel):
 
 
 # --- patients (update) --------------------------------------------------
-class PatientUpdate(BaseModel):
+class PatientUpdate(PersonChecks):
     sex: Literal["female", "male", "other"] | None = None
     mobile_number: str | None = None
     email: EmailStr | None = None
@@ -303,6 +349,12 @@ class Vitals(BaseModel):
     weight_kg: float | None = Field(default=None, ge=0.3, le=400)
     height_cm: float | None = Field(default=None, ge=20, le=250)
     glucose_mmol: float | None = Field(default=None, ge=0.5, le=50)
+
+    @model_validator(mode="after")
+    def _bp_right_way_round(self):
+        if self.bp_systolic and self.bp_diastolic and self.bp_diastolic >= self.bp_systolic:
+            raise FormError("BP diastolic must be lower than BP systolic. Were the two swapped?")
+        return self
 
 
 class ConsultationStart(BaseModel):
@@ -448,6 +500,8 @@ class InvoiceOut(BaseModel):
     balance_cents: int
     medical_aid_estimate_cents: int
     patient_estimate_cents: int
+    # Part of the balance a medical aid has been asked for and hasn't answered yet.
+    awaiting_medical_aid_cents: int = 0
     claim_status: str
     claim_note: str | None = None
     # Medical Schemes Act reg 6: a scheme may refuse a claim sent after the end of
@@ -476,7 +530,9 @@ class AgedDebtOut(BaseModel):
 
 class StatementOut(BaseModel):
     invoices: list[InvoiceOut]
+    # What the patient must pay now, without what is still with the medical aid.
     balance_cents: int
+    awaiting_medical_aid_cents: int = 0
 
 
 class DeviceIn(BaseModel):
@@ -702,7 +758,7 @@ class SignupCardImage(BaseModel):
     data_base64: str = Field(min_length=8)
 
 
-class SignupIn(BaseModel):
+class SignupIn(PersonChecks):
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str = Field(min_length=1, max_length=100)
     date_of_birth: date

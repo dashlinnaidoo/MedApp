@@ -105,6 +105,15 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
         ))}
       </View>
 
+      {/* Someone called in leaves the waiting room, so keep them one tap away. */}
+      {isDoctor && mine.filter((a) => a.status === "with_doctor").map((a) => (
+        <View key={a.id} style={[s.listItem, { borderLeftColor: c.withClinician, gap: 8 }]}>
+          <Text style={s.small}>With you now</Text>
+          <Text style={s.big}>{a.patient_name}</Text>
+          <Button title="Open consultation" onPress={() => setOpen({ kind: "consult", appt: a })} />
+        </View>
+      ))}
+
       {isClinical && toReview.length > 0 && (
         <>
           <Text style={s.h2}>Results to review</Text>
@@ -135,6 +144,7 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
                 <Text style={[s.bold, { flexShrink: 1 }]}>{i + 1}. {q.patient_name}</Text>
                 <StatusPill status={appt.status} />
               </View>
+              {!!appt.practitioner_name && <Text style={s.muted}>For {appt.practitioner_name}</Text>}
               <Text style={s.muted}>Booked {time(appt.starts_at)}, waiting about {q.estimated_wait_minutes ?? 0} min</Text>
             </Pressable>
             {isClinical && (

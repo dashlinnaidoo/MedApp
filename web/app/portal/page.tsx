@@ -138,7 +138,7 @@ function SignIn({ onToken }: { onToken: (t: string) => void }) {
 function Home({ token, onExpired, onBook }: { token: string; onExpired: () => void; onBook: () => void }) {
   const [appts, setAppts] = useState<Appointment[]>([]);
   const [visits, setVisits] = useState<PortalVisit[]>([]);
-  const [statement, setStatement] = useState<{ invoices: Invoice[]; balance_cents: number } | null>(null);
+  const [statement, setStatement] = useState<{ invoices: Invoice[]; balance_cents: number; awaiting_medical_aid_cents: number } | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -232,12 +232,17 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
         <p style={{ fontSize: "1.4rem", margin: 0 }}><strong>{rands(statement?.balance_cents ?? 0)}</strong></p>
         <p className="muted">{(statement?.balance_cents ?? 0) > 0
           ? "Still to pay. Pay at reception by card, cash or EFT."
-          : "Nothing owing. Thank you."}</p>
+          : "Nothing to pay now. Thank you."}</p>
+        {(statement?.awaiting_medical_aid_cents ?? 0) > 0 && (
+          <p>{rands(statement!.awaiting_medical_aid_cents)} has been sent to your medical aid. You only pay what
+            they don&apos;t cover.</p>
+        )}
         {statement && statement.invoices.length > 0 && (
           <table><thead><tr><th>Invoice</th><th>Date</th><th>Total</th><th>Still to pay</th></tr></thead><tbody>
             {statement.invoices.map((i) => (
               <tr key={i.id}><td>{i.number}</td><td>{formatDate(i.created_at)}</td>
-                <td>{rands(i.total_cents)}</td><td>{rands(i.balance_cents)}</td></tr>
+                <td>{rands(i.total_cents)}</td><td>{i.awaiting_medical_aid_cents > 0 && <div className="muted">With medical aid</div>}
+                  {rands(i.balance_cents - i.awaiting_medical_aid_cents)}</td></tr>
             ))}
           </tbody></table>
         )}

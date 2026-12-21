@@ -65,7 +65,7 @@ from ..schemas import (
     StatementOut,
     TokenOut,
 )
-from ..services import day_bounds, estimate_wait, waiting_queue
+from ..services import day_bounds, estimate_wait, reserve_calendar, waiting_queue
 from .appointments import create_appointment
 from .documents import file_response
 from .patients import apply_changes
@@ -216,6 +216,7 @@ def book(body: PatientBookingIn, patient: Me, db: DB, source: BookingSource = Bo
         raise HTTPException(403, "You can only book for yourself or your dependants")
     if not body.practitioner_id:
         raise HTTPException(422, "Choose a doctor")
+    reserve_calendar(db, body.practitioner_id)
     if not is_open(db, patient.practice_id, body.practitioner_id, body.starts_at):
         raise HTTPException(409, "That time is no longer available. Please pick another.")
     target = db.get(Patient, target_id)
@@ -296,6 +297,15 @@ def update_me(body: PatientUpdate, patient: Me, db: DB):
     for k in ("mobile_number", "proxy_mobile"):
         if k in changes:
             changes[k] = normalise_za_mobile(changes[k])
+    mobile = changes.get("mobile_number", patient.mobile_number)
+    if mobile != patient.mobile_number:
+        # The number is how patients sign in, so it can't be emptied or shared.
+        if not mobile:
+            raise HTTPException(422, "Please keep a cellphone number: it's how you sign in")
+        if db.scalar(select(Patient.id).where(
+                Patient.practice_id == patient.practice_id, Patient.mobile_number == mobile,
+                Patient.guardian_patient_id.is_(None), Patient.id != patient.id).limit(1)):
+            raise HTTPException(409, "We can't change to that number here. Please ask reception to help.")
     apply_changes(patient, changes)
     audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}",
                  action="update", entity="patient", entity_id=patient.id,
@@ -327,7 +337,9 @@ def statement(patient: Me, db: DB):
         Invoice.account_holder_id == patient.id,
         Invoice.status == InvoiceStatus.approved).order_by(Invoice.created_at.desc())).all()
     out = [to_out(db, i) for i in rows]
-    return StatementOut(invoices=out, balance_cents=sum(i.balance_cents for i in out))
+    awaiting = sum(i.awaiting_medical_aid_cents for i in out)
+    return StatementOut(invoices=out, balance_cents=sum(i.balance_cents for i in out) - awaiting,
+                        awaiting_medical_aid_cents=awaiting)
 
 
 @router.post("/devices", status_code=204)

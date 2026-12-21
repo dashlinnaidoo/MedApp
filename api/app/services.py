@@ -4,11 +4,11 @@ import secrets
 from datetime import datetime, time, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .models import Appointment, AppointmentStatus, Patient
+from .models import Appointment, AppointmentStatus, Patient, StaffUser
 
 WAITING = (AppointmentStatus.checked_in, AppointmentStatus.with_nurse, AppointmentStatus.ready_for_doctor)
 _REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I confusion
@@ -57,6 +57,15 @@ def estimate_wait(queue: list[Appointment], appt: Appointment) -> int:
             break
         ahead += a.duration_minutes
     return ahead
+
+
+def reserve_calendar(db: Session, doctor_id: str) -> None:
+    """Make bookings for one doctor wait for each other until commit, so two
+    people (or a double tap) can't both be given the same open slot. The write
+    changes nothing; it takes the lock on PostgreSQL and SQLite alike."""
+    db.execute(update(StaffUser).where(StaffUser.id == doctor_id)
+               .values(full_name=StaffUser.full_name)
+               .execution_options(synchronize_session=False))
 
 
 def ensure_doctor_free(db: Session, doctor_id: str | None, appt: Appointment) -> None:

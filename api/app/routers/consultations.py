@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
+from sqlalchemy import update as update_row
 from sqlalchemy.orm import Session
 
 from .. import audit, icd10
@@ -65,6 +66,16 @@ def build_patient_summary(c: Consultation) -> str:
     if c.follow_up.strip():
         parts.append("Follow-up: " + c.follow_up.strip() + ".")
     return "\n".join(parts) or "Thank you for your visit."
+
+
+def tidy_prescriptions(rows: list[dict]) -> list[dict]:
+    """Drop lines the doctor added but never filled in, and refuse one with a
+    dose but no medicine, so nothing nameless reaches the patient or pharmacy."""
+    typed = ("medicine", "dose", "frequency", "duration", "quantity", "instructions")
+    filled = [r for r in rows if any((r.get(k) or "").strip() for k in typed)]
+    if any(not (r.get("medicine") or "").strip() for r in filled):
+        raise HTTPException(422, "One of the medicines has no name. Type the medicine, or remove that line.")
+    return filled
 
 
 def _get(db: Session, practice_id: str, cid: str) -> Consultation:
@@ -157,6 +168,8 @@ def update(cid: str, body: ConsultationUpdate, user: Clinician, db: DB):
             raise HTTPException(422, f"Unknown ICD-10 code {d['code']}")
         if not d.get("description"):
             d["description"] = icd10.search(d["code"], 1)[0]["description"]
+    if c.status == ConsultationStatus.signed and "prescriptions" in changes:
+        changes["prescriptions"] = tidy_prescriptions(changes["prescriptions"] or [])
     if changes.get("sick_note_from"):
         changes["sick_note_from"] = body.sick_note_from
     for k, v in changes.items():
@@ -168,7 +181,7 @@ def update(cid: str, body: ConsultationUpdate, user: Clinician, db: DB):
                  action="amend" if c.status == ConsultationStatus.signed else "update",
                  entity="consultation", entity_id=c.id, detail={"fields": sorted(changes)})
     if c.status == ConsultationStatus.signed:
-        draft_from_consultation(db, c)
+        draft_from_consultation(db, c, keep_lines="procedures" not in changes)
     db.commit()
     return c
 
@@ -187,7 +200,17 @@ def sign(cid: str, user: Doctor, db: DB):
         # Every medical aid claim needs an ICD-10 code; private visits don't.
         raise HTTPException(422, "Add a diagnosis (ICD-10) before signing: the medical aid needs one to pay. "
                                  "Or set Bill to \"Patient pays\" or \"No charge\".")
+    prescriptions = tidy_prescriptions(c.prescriptions)
+    # A double click sends two sign requests at once. Only the first one through
+    # here signs, so there is one invoice and the patient gets one message.
+    first = db.execute(update_row(Consultation).where(
+        Consultation.id == c.id, Consultation.status == ConsultationStatus.draft,
+    ).values(status=ConsultationStatus.signed).execution_options(synchronize_session=False))
+    if first.rowcount != 1:
+        db.rollback()
+        raise HTTPException(409, "Already signed")
     c.status = ConsultationStatus.signed
+    c.prescriptions = prescriptions
     c.signed_at = datetime.now(timezone.utc)
     c.signed_by = user.id
     c.practitioner_id = c.practitioner_id or user.id

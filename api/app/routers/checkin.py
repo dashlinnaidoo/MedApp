@@ -19,13 +19,14 @@ from .. import audit
 from ..db import get_db
 from ..models import Appointment, AppointmentStatus, Patient
 from ..realtime import hub
-from ..schemas import CheckInIn, CheckInOut
+from ..schemas import CheckInIn, CheckInOut, clean_id
 from ..services import day_bounds, estimate_wait, waiting_queue
 
 router = APIRouter(prefix="/checkin", tags=["check-in"])
 
 NOT_FOUND = "We couldn't find a booking for today. Please see reception."
-BOOKABLE = (AppointmentStatus.booked, AppointmentStatus.confirmed)
+# Someone marked "didn't arrive" who turns up late can still check in.
+BOOKABLE = (AppointmentStatus.booked, AppointmentStatus.confirmed, AppointmentStatus.no_show)
 
 
 @router.post("", response_model=CheckInOut)
@@ -41,7 +42,7 @@ def check_in(body: CheckInIn, db: Annotated[Session, Depends(get_db)]):
         stmt = stmt.where(Appointment.reference == body.reference.strip().upper())
     elif body.id_number and body.date_of_birth:
         stmt = stmt.where(
-            Patient.id_number == body.id_number.strip(),
+            Patient.id_number == clean_id(body.id_number),
             Patient.date_of_birth == body.date_of_birth,
         )
     else:

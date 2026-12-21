@@ -197,6 +197,11 @@ class Appointment(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
     patient: Mapped[Patient] = relationship(back_populates="appointments")
+    practitioner: Mapped["StaffUser | None"] = relationship()
+
+    @property
+    def practitioner_name(self) -> str:
+        return self.practitioner.full_name if self.practitioner else ""
 
     @property
     def patient_name(self) -> str:

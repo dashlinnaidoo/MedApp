@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import StaffNav from "../../StaffNav";
 import Choice from "../../Choice";
 import Documents from "../../Documents";
-import { BILL_TO, api, formatDate, type BillTo, type Consultation, type Patient, type Prescription, type Result } from "@/lib/api";
+import { BILL_TO, TIME_ZONE, api, formatDate, type BillTo, type Consultation, type Patient, type Prescription, type Result } from "@/lib/api";
 import {
   FOLLOW_UPS, RX_DOSES, RX_DURATIONS, RX_FREQUENCIES, RX_INSTRUCTIONS, RX_ROUTES, SICK_NOTE_DAYS,
 } from "@/lib/options";
@@ -56,7 +56,7 @@ const rxText = (r: Prescription) =>
   [r.medicine, [r.dose, r.frequency?.toLowerCase()].filter(Boolean).join(" "), r.duration ? `for ${r.duration}` : ""]
     .filter(Boolean).join(", ");
 
-const iso = (d: Date) => d.toISOString().slice(0, 10);
+const iso = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: TIME_ZONE }); // YYYY-MM-DD here, not in UTC
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86400000));
 
 export default function ConsultationScreen() {
@@ -72,6 +72,13 @@ export default function ConsultationScreen() {
   const [recent, setRecent] = useState<Result[]>([]);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
+  // Buttons wait for the last press to finish, so a double click can't sign twice.
+  const [busy, setBusy] = useState(false);
+  const run = (fn: () => Promise<unknown>) => async () => {
+    if (busy) return;
+    setBusy(true);
+    try { await fn(); } finally { setBusy(false); }
+  };
 
   const isDoctor = me?.role === "doctor";
 
@@ -128,6 +135,7 @@ export default function ConsultationScreen() {
 
   async function sign() {
     if (!(await save())) return;
+    setMsg("");
     try {
       const x = await api<Consultation>(`/consultations/${c!.id}/sign`, { method: "POST" });
       setC(x); setDraft(x);
@@ -137,6 +145,7 @@ export default function ConsultationScreen() {
 
   async function vitalsDone() {
     if (!(await save())) return;
+    setMsg("");
     try {
       await api(`/appointments/${appointmentId}/vitals-done`, { method: "POST" });
       setMsg("Done. The patient is waiting for the doctor, and the doctor can see these vitals.");
@@ -149,7 +158,8 @@ export default function ConsultationScreen() {
     const parts: string[] = [];
     if (d.diagnoses.length) parts.push(`What we found: ${d.diagnoses.map((x) => x.description || x.code).join("; ")}.`);
     if (d.treatment_plan.trim()) parts.push(`What to do: ${d.treatment_plan.trim()}`);
-    if (d.prescriptions.length) parts.push(`Medicine: ${d.prescriptions.filter((r) => r.medicine).map(rxText).join("; ")}.`);
+    const meds = d.prescriptions.filter((r) => r.medicine.trim());
+    if (meds.length) parts.push(`Medicine: ${meds.map(rxText).join("; ")}.`);
     if (d.sick_note_days) parts.push(`Sick note: ${d.sick_note_days} day${d.sick_note_days > 1 ? "s" : ""} off work.`);
     if (d.follow_up.trim()) parts.push(`Follow-up: ${d.follow_up.trim()}.`);
     return parts.join("\n");
@@ -362,11 +372,12 @@ export default function ConsultationScreen() {
           {error && <p className="alert" role="alert">{error}</p>}
           {msg && <p className="ok" role="status">{msg}</p>}
           <p className="row">
-            {(!signed || isDoctor) && <button onClick={save} disabled={signed && !reason}>
+            {(!signed || isDoctor) && <button onClick={run(save)} disabled={busy || (signed && !reason)}>
               {signed ? "Save amendment" : "Save"}</button>}
-            {isDoctor && !signed && <button onClick={sign}>Sign and finish</button>}
-            {!isDoctor && !signed && <button onClick={vitalsDone}>Vitals done: send to the doctor</button>}
+            {isDoctor && !signed && <button onClick={run(sign)} disabled={busy}>{busy ? "Working…" : "Sign and finish"}</button>}
+            {!isDoctor && !signed && <button onClick={run(vitalsDone)} disabled={busy}>Vitals done: send to the doctor</button>}
           </p>
+          {(signed || /^Done/.test(msg)) && <p><Link href="/reception">Back to today&apos;s patients</Link></p>}
           {!isDoctor && <p className="muted">Nurses record vitals and symptoms. The doctor completes the rest.</p>}
         </section>
       </main>

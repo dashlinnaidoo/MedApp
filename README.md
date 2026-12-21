@@ -79,7 +79,8 @@ Phase 2 adds.
   shares it with a plain-language message; the SMS only says results are ready, never the values
 
 **Billing**
-- Signing a consultation creates a draft invoice from the practice price list
+- Signing a consultation creates a draft invoice from the practice price list. If the doctor typed
+  the procedures without codes, reception or billing adds the price list items
 - Approve, void, record payments (card, cash, EFT, medical aid), with protection against
   duplicate payments and overpayments
 - Estimated medical aid and patient portions, kept separate from confirmed claim results
@@ -182,7 +183,7 @@ Schema changes are made with Alembic: change `app/models.py`, then
 
 ## Tests
 ```powershell
-cd api; pytest                  # 29 tests: roles, data separation, consultations, billing, booking, reminders, documents
+cd api; pytest                  # 87 tests: roles, data separation, consultations, billing, booking, reminders, documents, full visit walkthroughs
 cd web; npm run build
 cd mobile; npm run typecheck
 ```

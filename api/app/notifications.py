@@ -32,6 +32,11 @@ def _destination(patient: Patient) -> tuple[ContactChannel, str | None]:
 
 def send_to_patient(db: Session, patient: Patient, body: str) -> OutboundMessage:
     channel, to = _destination(patient)
+    if not to and channel != ContactChannel.in_person and patient.guardian_patient_id:
+        # A child without a number of their own: message the parent.
+        parent = db.get(Patient, patient.guardian_patient_id)
+        if parent is not None:
+            channel, to = _destination(parent)
     return _send(db, patient, channel, to, body)
 
 

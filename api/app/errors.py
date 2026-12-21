@@ -73,8 +73,12 @@ def _message(err: dict) -> tuple[str, str]:
         return field, f"{label} is too long (at most {ctx.get('max_length')} characters)."
     if kind.startswith(("date", "datetime")):
         return field, f"{label} isn't a valid date."
+    if kind == "int_from_float":
+        return field, f"{label} must be a whole number."
     if kind.startswith(("int", "float", "decimal")):
         return field, f"{label} must be a number."
+    if kind == "value_error" and isinstance(ctx.get("error"), schemas.FormError):
+        return field, str(ctx["error"])  # already written for people
     if kind in ("value_error",) and "email" in err.get("msg", "").lower():
         return field, f"{label} isn't a valid email address."
     if kind == "literal_error" or kind == "enum":

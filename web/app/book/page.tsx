@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import StaffNav from "../StaffNav";
 import PatientPicker from "../PatientPicker";
-import { TIME_ZONE, api, formatTime, type Appointment, type Patient, type Practitioner } from "@/lib/api";
+import { TIME_ZONE, api, formatTime, formatWhen, type Appointment, type Patient, type Practitioner } from "@/lib/api";
 import { VISIT_TYPES } from "@/lib/options";
 import { useStaff } from "@/lib/useStaff";
 
@@ -70,12 +70,17 @@ export default function Book() {
         {reschedule && !done && <p className="notice">Pick the new time. The old booking is cancelled when you do.</p>}
         {done && (
           <div className="card">
-            <p className="ok">Booked {done.patient_name} for {new Date(done.starts_at).toLocaleString("en-ZA", { timeZone: TIME_ZONE })}.
-              Booking code <strong>{done.reference}</strong>.</p>
-            <p className="muted">The patient is notified the way they prefer. If they have no phone, give them the
-              printed card.</p>
+            {done.source === "walk_in" ? (
+              <p className="ok">{done.patient_name} is in the waiting room{done.practitioner_name ? ` for ${done.practitioner_name}` : ""}.</p>
+            ) : (<>
+              <p className="ok">Booked {done.patient_name}{done.practitioner_name ? ` with ${done.practitioner_name}` : ""} for {formatWhen(done.starts_at)}.
+                Booking code <strong>{done.reference}</strong>.</p>
+              <p className="muted">The patient is notified the way they prefer. If they have no phone, give them the
+                printed card.</p>
+            </>)}
             <p className="row">
-              <button onClick={() => window.print()}>Print appointment card</button>
+              {done.source === "walk_in" ? <Link href="/reception"><button>Back to today</button></Link>
+                : <button onClick={() => window.print()}>Print appointment card</button>}
               <button className="secondary" onClick={() => { setDone(null); setPatient(null); }}>Book another</button>
             </p>
           </div>

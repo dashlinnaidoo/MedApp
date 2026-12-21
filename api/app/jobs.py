@@ -6,11 +6,13 @@ cloud scheduler), e.g. every 15 minutes:
 
 import sys
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .calendar import calendar_url
+from .config import get_settings
 from .db import SessionLocal
 from .models import Appointment, AppointmentStatus
 from .notifications import send_to_patient
@@ -48,9 +50,12 @@ def send_reminders(db: Session, now: datetime | None = None) -> int:
         Appointment.status.in_(upcoming),
         Appointment.reminder_sent_at.is_(None),
     )).all()
+    tz = ZoneInfo(get_settings().practice_timezone)
     for a in day:
+        same_day = a.starts_at.astimezone(tz).date() == now.astimezone(tz).date()
+        day_word = "today" if same_day else "tomorrow"
         send_to_patient(db, a.patient, (
-            f"Reminder: your appointment is tomorrow, {local_when(a.starts_at)}. Ref {a.reference}. "
+            f"Reminder: your appointment is {day_word}, {local_when(a.starts_at)}. Ref {a.reference}. "
             "When you arrive, check in on the app or at reception. "
             f"Calendar: {calendar_url(a.id)} Reply or call the practice if you can't make it."))
         a.reminder_sent_at = now
