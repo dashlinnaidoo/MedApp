@@ -124,6 +124,7 @@ class PatientOut(ORM):
     allergies: list[str]
     chronic_conditions: list[str]
     registered_by_staff: bool
+    popia_consent_at: datetime | None = None
     medical_aid_verified_at: datetime | None = None
     medical_aid_verified_by: str | None = None
     main_member_name: str | None = None
@@ -154,6 +155,8 @@ class AppointmentIn(BaseModel):
     consultation_type: str = "General consultation"
     practitioner_id: str | None = None
     source: BookingSource = BookingSource.reception
+    # Moving a booking: the old one is cancelled together with making this one.
+    replaces_id: str | None = None
 
     _local = field_validator("starts_at", mode="after")(classmethod(lambda cls, v: _practice_time(v)))
 
@@ -290,6 +293,48 @@ class ScheduleBlock(BaseModel):
     slot_minutes: int = Field(default=15, ge=5, le=120)
 
 
+class DayOffIn(BaseModel):
+    # Empty means the whole practice is closed.
+    practitioner_id: str | None = None
+    first_day: date
+    last_day: date
+    reason: str | None = Field(default=None, max_length=100)
+
+
+class DayOffOut(ORM):
+    id: str
+    practitioner_id: str | None
+    first_day: date
+    last_day: date
+    reason: str | None
+
+
+class HolidayOut(BaseModel):
+    day: date
+    name: str
+
+
+class WorkCalendarOut(BaseModel):
+    """Everything that decides when a doctor can be booked."""
+
+    schedule: list[ScheduleBlock]
+    works_public_holidays: bool
+    days_off: list[DayOffOut]
+    holidays: list[HolidayOut]
+    # Patients already booked on a day that is now closed.
+    to_move: list[AppointmentOut]
+
+
+class HolidayWorkIn(BaseModel):
+    works_public_holidays: bool
+
+
+class ClosedOut(BaseModel):
+    """Why nobody can book this doctor on a day, or null when it's a normal day."""
+
+    reason: str | None
+
+
 class PractitionerOut(BaseModel):
     id: str
     full_name: str
@@ -313,6 +358,11 @@ class PatientUpdate(PersonChecks):
     main_member_id_number: str | None = None
     allergies: list[str] | None = None
     chronic_conditions: list[str] | None = None
+
+
+class StaffPatientUpdate(PatientUpdate):
+    # Reception ticks this when the patient consents after registration.
+    popia_consent: Literal[True] | None = None
 
 
 # --- consultations ------------------------------------------------------

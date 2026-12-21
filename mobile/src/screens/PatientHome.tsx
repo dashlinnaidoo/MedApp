@@ -305,6 +305,7 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
   const [doctorId, setDoctorId] = useState<string>();
   const [day, setDay] = useState(nextDays(2)[1]);
   const [slots, setSlots] = useState<string[] | null>(null);
+  const [closed, setClosed] = useState("");
   const [visitType, setVisitType] = useState(PATIENT_VISIT_TYPES[0]);
   const [picked, setPicked] = useState<string | null>(null);
   const [booked, setBooked] = useState<Appointment | null>(null);
@@ -322,6 +323,11 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
     setSlots(null);
     api<string[]>(`/portal/availability?practitioner_id=${doctorId}&day=${isoDay(day)}`, {}, token)
       .then(setSlots).catch(() => setSlots([]));
+    setClosed("");
+    let current = true;
+    api<{ reason: string | null }>(`/portal/availability/closed?practitioner_id=${doctorId}&day=${isoDay(day)}`, {}, token)
+      .then((r) => { if (current) setClosed(r.reason ?? ""); }).catch(() => {});
+    return () => { current = false; };
   }, [doctorId, day, token]);
 
   async function book(slot: string) {
@@ -398,7 +404,7 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
       </ScrollView>
       <Text style={s.label}>Time</Text>
       {slots === null && <ActivityIndicator color={c.primary} />}
-      {slots?.length === 0 && <Text style={s.muted}>No open times on this day. Try another day or doctor.</Text>}
+      {slots?.length === 0 && <Text style={closed ? s.notice : s.muted}>{closed || "No open times left on this day."} Try another day or doctor.</Text>}
       <View style={[s.row, { flexWrap: "wrap" }]}>
         {slots?.map((slot) => (
           <Pressable key={slot} accessibilityRole="button" onPress={() => setPicked(slot)}

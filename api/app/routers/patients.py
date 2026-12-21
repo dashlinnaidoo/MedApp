@@ -11,9 +11,16 @@ from .. import audit
 from ..db import get_db
 from ..models import Appointment, AppointmentStatus, Patient, Role, StaffUser
 from ..phone import normalise_za_mobile
-from ..schemas import MedicalAidVerifyIn, PatientCreated, PatientIn, PatientOut, PatientUpdate, ToVerifyOut
+from ..schemas import (
+    MedicalAidVerifyIn,
+    PatientCreated,
+    PatientIn,
+    PatientOut,
+    StaffPatientUpdate,
+    ToVerifyOut,
+)
 from ..security import FRONT_DESK, require_roles
-from ..services import find_duplicates
+from ..services import ensure_number_free, find_duplicates
 
 router = APIRouter(prefix="/patients", tags=["patients"])
 Staff = Annotated[StaffUser, Depends(require_roles(*FRONT_DESK))]
@@ -21,6 +28,12 @@ Staff = Annotated[StaffUser, Depends(require_roles(*FRONT_DESK))]
 Verifier = Annotated[StaffUser, Depends(require_roles(
     Role.receptionist, Role.billing_admin, Role.practice_manager))]
 MEDICAL_AID_FIELDS = ("medical_aid_scheme", "medical_aid_plan", "medical_aid_number", "dependant_code")
+
+
+SHARED_NUMBER = (
+    "{name} already signs in with this cellphone number. Use the patient's own number. If they share "
+    "a phone, leave the cellphone number empty, choose \"Via a family member or caregiver\" and put the "
+    "shared number there.")
 
 
 def apply_changes(p: Patient, changes: dict) -> None:
@@ -50,6 +63,8 @@ def register_patient(body: PatientIn, user: Staff, db: DB):
     data["proxy_mobile"] = normalise_za_mobile(body.proxy_mobile)
     if body.guardian_patient_id:
         get_patient(db, user.practice_id, body.guardian_patient_id)
+    else:
+        ensure_number_free(db, user.practice_id, data["mobile_number"], SHARED_NUMBER)
     p = Patient(**data, practice_id=user.practice_id, registered_by_staff=True)
     if body.popia_consent:
         p.popia_consent_at = datetime.now(timezone.utc)
@@ -161,12 +176,16 @@ def dependants(patient_id: str, user: Staff, db: DB):
 
 
 @router.patch("/{patient_id}", response_model=PatientOut)
-def update_patient(patient_id: str, body: PatientUpdate, user: Staff, db: DB):
+def update_patient(patient_id: str, body: StaffPatientUpdate, user: Staff, db: DB):
     p = get_patient(db, user.practice_id, patient_id)
     changes = body.model_dump(exclude_unset=True)
+    if changes.pop("popia_consent", None):
+        changes["popia_consent_at"] = p.popia_consent_at or datetime.now(timezone.utc)
     for k in ("mobile_number", "proxy_mobile"):
         if k in changes:
             changes[k] = normalise_za_mobile(changes[k])
+    if p.guardian_patient_id is None and changes.get("mobile_number") != p.mobile_number:
+        ensure_number_free(db, user.practice_id, changes.get("mobile_number"), SHARED_NUMBER, ignore_id=p.id)
     apply_changes(p, changes)
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="update",
                  entity="patient", entity_id=p.id, detail={"fields": sorted(changes)})

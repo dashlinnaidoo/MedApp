@@ -43,11 +43,12 @@ from ..models import (
 from ..notifications import send_push, send_sms
 from ..phone import normalise_za_mobile
 from ..realtime import hub
-from ..scheduling import is_open, open_slots
+from ..scheduling import is_open, open_slots, slot_length, why_no_times
 from ..schemas import (
     AppointmentOut,
     CardScanIn,
     CardScanOut,
+    ClosedOut,
     CodeRequestOut,
     DeviceIn,
     DocumentOut,
@@ -65,7 +66,7 @@ from ..schemas import (
     StatementOut,
     TokenOut,
 )
-from ..services import day_bounds, estimate_wait, reserve_calendar, waiting_queue
+from ..services import day_bounds, ensure_number_free, estimate_wait, reserve_calendar, waiting_queue
 from .appointments import create_appointment
 from .documents import file_response
 from .patients import apply_changes
@@ -118,6 +119,8 @@ def self_register(practice_id: str, body: PatientIn, db: DB):
     data = body.model_dump(exclude={"popia_consent", "guardian_patient_id"})
     data["mobile_number"] = normalise_za_mobile(body.mobile_number)
     data["proxy_mobile"] = normalise_za_mobile(body.proxy_mobile)
+    ensure_number_free(db, practice_id, data["mobile_number"],
+                       "We can't register that number here. Please sign in, or ask reception to help.")
     p = Patient(**data, practice_id=practice_id, popia_consent_at=datetime.now(timezone.utc))
     db.add(p)
     db.flush()
@@ -221,6 +224,8 @@ def book(body: PatientBookingIn, patient: Me, db: DB, source: BookingSource = Bo
         raise HTTPException(409, "That time is no longer available. Please pick another.")
     target = db.get(Patient, target_id)
     appt = create_appointment(db, patient.practice_id, target, starts_at=body.starts_at,
+                              duration_minutes=slot_length(db, patient.practice_id, body.practitioner_id,
+                                                           body.starts_at),
                               consultation_type=body.consultation_type,
                               practitioner_id=body.practitioner_id, source=source)
     audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}",
@@ -302,10 +307,8 @@ def update_me(body: PatientUpdate, patient: Me, db: DB):
         # The number is how patients sign in, so it can't be emptied or shared.
         if not mobile:
             raise HTTPException(422, "Please keep a cellphone number: it's how you sign in")
-        if db.scalar(select(Patient.id).where(
-                Patient.practice_id == patient.practice_id, Patient.mobile_number == mobile,
-                Patient.guardian_patient_id.is_(None), Patient.id != patient.id).limit(1)):
-            raise HTTPException(409, "We can't change to that number here. Please ask reception to help.")
+        ensure_number_free(db, patient.practice_id, mobile, ignore_id=patient.id,
+                           message="We can't change to that number here. Please ask reception to help.")
     apply_changes(patient, changes)
     audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}",
                  action="update", entity="patient", entity_id=patient.id,
@@ -328,6 +331,15 @@ def availability(practitioner_id: str, day: date, patient: Me, db: DB) -> list[s
     if doc is None or doc.practice_id != patient.practice_id:
         raise HTTPException(404, "Doctor not found")
     return [s.isoformat() for s in open_slots(db, patient.practice_id, practitioner_id, day)]
+
+
+@router.get("/availability/closed", response_model=ClosedOut)
+def availability_closed(practitioner_id: str, day: date, patient: Me, db: DB):
+    """Why a day has no times, e.g. a public holiday or the doctor is away."""
+    doc = db.get(StaffUser, practitioner_id)
+    if doc is None or doc.practice_id != patient.practice_id:
+        raise HTTPException(404, "Doctor not found")
+    return ClosedOut(reason=why_no_times(db, patient.practice_id, practitioner_id, day))
 
 
 @router.get("/statement", response_model=StatementOut)

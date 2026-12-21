@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 
 import pyotp
@@ -8,9 +8,16 @@ from sqlalchemy.orm import Session
 
 from .. import audit
 from ..db import get_db
-from ..models import Practice, PractitionerSchedule, Role, StaffUser
-from ..scheduling import open_slots
+from ..holidays import public_holidays
+from ..models import DayOff, Practice, PractitionerSchedule, Role, StaffUser
+from ..realtime import hub
+from ..scheduling import bookings_to_move, days_off, local_day, open_slots, why_no_times
 from ..schemas import (
+    ClosedOut,
+    DayOffIn,
+    DayOffOut,
+    HolidayOut,
+    HolidayWorkIn,
     MfaSetupOut,
     PracticeIn,
     PractitionerOut,
@@ -18,8 +25,10 @@ from ..schemas import (
     StaffIn,
     StaffListOut,
     StaffUpdate,
+    WorkCalendarOut,
 )
 from ..security import FRONT_DESK, current_user, hash_password, require_roles
+from ..services import reserve_calendar
 
 router = APIRouter(tags=["staff & calendars"])
 DB = Annotated[Session, Depends(get_db)]
@@ -132,14 +141,113 @@ def get_schedule(staff_id: str, user: Staff, db: DB):
         PractitionerSchedule.weekday, PractitionerSchedule.start_time)).all()
 
 
-@router.put("/staff/{staff_id}/schedule", response_model=list[ScheduleBlock])
-def set_schedule(staff_id: str, blocks: list[ScheduleBlock], user: Manager, db: DB):
+def _own_calendar(db: Session, user: StaffUser, staff_id: str) -> StaffUser:
+    """Doctors and nurses control their own calendar; the practice manager controls all."""
     u = _get(db, user.practice_id, staff_id)
+    if user.id != u.id and user.role not in (Role.practice_manager, Role.system_admin):
+        raise HTTPException(403, "You can only change your own calendar")
     if u.role not in CLINICIANS:
         raise HTTPException(422, "Only doctors and nurses have appointment calendars")
+    return u
+
+
+def _today() -> date:
+    return local_day(datetime.now(timezone.utc))
+
+
+@router.get("/staff/{staff_id}/calendar", response_model=WorkCalendarOut)
+def work_calendar(staff_id: str, user: Staff, db: DB):
+    """Working days, days off, the coming year's public holidays, and the
+    patients who are still booked on a closed day."""
+    u = _get(db, user.practice_id, staff_id)
+    today = _today()
+    holidays = {**public_holidays(today.year), **public_holidays(today.year + 1)}
+    return WorkCalendarOut(
+        schedule=[ScheduleBlock.model_validate(b, from_attributes=True)
+                  for b in get_schedule(staff_id, user, db)],
+        works_public_holidays=bool(u.works_public_holidays),
+        days_off=days_off(db, user.practice_id, u.id, today),
+        holidays=[HolidayOut(day=d, name=n) for d, n in holidays.items()
+                  if today <= d < today + timedelta(days=365)],
+        to_move=bookings_to_move(db, user.practice_id, u.id))
+
+
+@router.put("/staff/{staff_id}/public-holidays", response_model=HolidayWorkIn)
+def set_holiday_work(staff_id: str, body: HolidayWorkIn, user: Staff, db: DB):
+    u = _own_calendar(db, user, staff_id)
+    u.works_public_holidays = body.works_public_holidays
+    audit.record(db, practice_id=user.practice_id, actor=user.id, action="update", entity="schedule",
+                 entity_id=u.id, detail=body.model_dump())
+    db.commit()
+    hub.notify(user.practice_id, {"type": "calendar.changed"})
+    return body
+
+
+@router.get("/days-off", response_model=list[DayOffOut])
+def practice_days_off(user: Staff, db: DB):
+    """Upcoming days the whole practice is closed."""
+    return days_off(db, user.practice_id, None, _today())
+
+
+@router.post("/days-off", response_model=DayOffOut, status_code=201)
+def add_day_off(body: DayOffIn, user: Staff, db: DB):
+    if body.practitioner_id:
+        _own_calendar(db, user, body.practitioner_id)
+    elif user.role not in (Role.practice_manager, Role.system_admin):
+        raise HTTPException(403, "Only the practice manager can close the whole practice")
+    if body.last_day < body.first_day:
+        raise HTTPException(422, "The last day off can't be before the first day")
+    if body.last_day < _today():
+        raise HTTPException(422, "Those days are already past")
+    if (body.last_day - body.first_day).days > 366:
+        raise HTTPException(422, "Days off can cover at most a year at a time. Please check the dates.")
+    same = db.scalar(select(DayOff).where(
+        DayOff.practice_id == user.practice_id, DayOff.practitioner_id == body.practitioner_id,
+        DayOff.first_day <= body.first_day, DayOff.last_day >= body.last_day).limit(1))
+    if same is not None:
+        raise HTTPException(409, "Those days are already marked as off")
+    # Wait for a booking being made right now, so it shows under "Bookings to move".
+    if body.practitioner_id:
+        reserve_calendar(db, body.practitioner_id)
+    off = DayOff(practice_id=user.practice_id, practitioner_id=body.practitioner_id,
+                 first_day=body.first_day, last_day=body.last_day, reason=(body.reason or "").strip() or None)
+    db.add(off)
+    db.flush()
+    audit.record(db, practice_id=user.practice_id, actor=user.id, action="create", entity="day_off",
+                 entity_id=off.id, detail=body.model_dump(mode="json"))
+    db.commit()
+    hub.notify(user.practice_id, {"type": "calendar.changed"})
+    return off
+
+
+@router.delete("/days-off/{day_off_id}", status_code=204)
+def remove_day_off(day_off_id: str, user: Staff, db: DB):
+    off = db.get(DayOff, day_off_id)
+    if off is None or off.practice_id != user.practice_id:
+        raise HTTPException(404, "Day off not found")
+    if off.practitioner_id:
+        _own_calendar(db, user, off.practitioner_id)
+    elif user.role not in (Role.practice_manager, Role.system_admin):
+        raise HTTPException(403, "Only the practice manager can open the practice again")
+    audit.record(db, practice_id=user.practice_id, actor=user.id, action="delete", entity="day_off",
+                 entity_id=off.id, detail={"first_day": off.first_day.isoformat(),
+                                           "last_day": off.last_day.isoformat()})
+    db.delete(off)
+    db.commit()
+    hub.notify(user.practice_id, {"type": "calendar.changed"})
+
+
+@router.put("/staff/{staff_id}/schedule", response_model=list[ScheduleBlock])
+def set_schedule(staff_id: str, blocks: list[ScheduleBlock], user: Staff, db: DB):
+    """Weekly working days and hours. Doctors set their own; the manager can set anyone's."""
+    _own_calendar(db, user, staff_id)
     for b in blocks:
         if b.end_time <= b.start_time:
             raise HTTPException(422, "End time must be after start time")
+    ordered = sorted(blocks, key=lambda b: (b.weekday, b.start_time))
+    for a, b in zip(ordered, ordered[1:], strict=False):
+        if a.weekday == b.weekday and b.start_time < a.end_time:
+            raise HTTPException(422, "Two sets of hours on the same day overlap. Please check the times.")
     for old in db.scalars(select(PractitionerSchedule).where(
             PractitionerSchedule.practitioner_id == staff_id)):
         db.delete(old)
@@ -156,3 +264,10 @@ def set_schedule(staff_id: str, blocks: list[ScheduleBlock], user: Manager, db: 
 def availability(practitioner_id: str, day: date, user: Staff, db: DB) -> list[str]:
     _get(db, user.practice_id, practitioner_id)
     return [s.isoformat() for s in open_slots(db, user.practice_id, practitioner_id, day)]
+
+
+@router.get("/availability/closed", response_model=ClosedOut)
+def availability_closed(practitioner_id: str, day: date, user: Staff, db: DB):
+    """Why a day has no times, e.g. a public holiday or the doctor is away."""
+    _get(db, user.practice_id, practitioner_id)
+    return ClosedOut(reason=why_no_times(db, user.practice_id, practitioner_id, day))

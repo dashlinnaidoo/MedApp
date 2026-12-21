@@ -19,14 +19,17 @@ from ..models import (
 )
 from ..notifications import notify_patient, send_to_patient
 from ..realtime import hub
+from ..scheduling import away_reason, bookings_to_move, closed_reason, local_day, other_visit, slot_length
 from ..schemas import AppointmentIn, AppointmentOut, CallIn, QueueEntry, StatusIn
 from ..security import CLINICAL, FRONT_DESK, require_roles
 from ..services import (
+    WAITING,
     day_bounds,
     ensure_doctor_free,
     estimate_wait,
     local_when,
     new_reference,
+    reserve_patient,
     waiting_queue,
 )
 from .patients import get_patient
@@ -46,7 +49,24 @@ def booking_message(appt: Appointment) -> str:
     )
 
 
-def create_appointment(db: Session, practice_id: str, patient: Patient, **fields) -> Appointment:
+def create_appointment(db: Session, practice_id: str, patient: Patient, *,
+                       replaces: Appointment | None = None, **fields) -> Appointment:
+    walk_in = fields["source"] == BookingSource.walk_in
+    reserve_patient(db, patient.id)
+    if walk_in:
+        here = db.scalar(select(Appointment).where(
+            Appointment.patient_id == patient.id,
+            Appointment.status.in_((*WAITING, AppointmentStatus.with_doctor))).limit(1))
+        if here is not None:
+            doctor = f" with {here.practitioner_name}" if here.practitioner_name else ""
+            raise HTTPException(409, f"{here.patient_name} is already here for a visit{doctor}.")
+    else:
+        clash = other_visit(db, patient.id, fields["starts_at"], fields.get("duration_minutes", 15),
+                            ignore_id=replaces.id if replaces else None)
+        if clash is not None:
+            doctor = f" with {clash.practitioner_name}" if clash.practitioner_name else ""
+            raise HTTPException(409, f"{clash.patient_name} already has a visit{doctor} on "
+                                     f"{local_when(clash.starts_at)}. Please pick another time.")
     appt = Appointment(practice_id=practice_id, patient_id=patient.id,
                        reference=new_reference(), **fields)
     if appt.source == BookingSource.walk_in:
@@ -68,7 +88,25 @@ def book(body: AppointmentIn, user: Staff, db: DB):
         doc = db.get(StaffUser, body.practitioner_id)
         if doc is None or doc.practice_id != user.practice_id:
             raise HTTPException(404, "Practitioner not found")
-    appt = create_appointment(db, user.practice_id, patient, **body.model_dump(exclude={"patient_id"}))
+    # Walk-ins can still be helped on a public holiday, but not by a doctor who is away.
+    check = away_reason if body.source == BookingSource.walk_in else closed_reason
+    closed = check(db, user.practice_id, body.practitioner_id, local_day(body.starts_at))
+    if closed:
+        raise HTTPException(409, f"{closed} Please choose another day or doctor.")
+    fields = body.model_dump(exclude={"patient_id", "replaces_id"})
+    if "duration_minutes" not in body.model_fields_set:
+        fields["duration_minutes"] = slot_length(db, user.practice_id, body.practitioner_id, body.starts_at)
+    replaces = None
+    if body.replaces_id:
+        replaces = _appt(db, user.practice_id, body.replaces_id)
+        if replaces.patient_id != patient.id or replaces.status not in MOVABLE:
+            raise HTTPException(409, "That booking can no longer be moved. Please refresh the day sheet.")
+    appt = create_appointment(db, user.practice_id, patient, replaces=replaces, **fields)
+    if replaces is not None:
+        audit.record(db, practice_id=user.practice_id, actor=user.id, action="status", entity="appointment",
+                     entity_id=replaces.id, detail={"from": replaces.status.value, "to": "cancelled",
+                                                    "reason": "Rescheduled", "moved_to": appt.id})
+        replaces.status = AppointmentStatus.cancelled
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="create",
                  entity="appointment", entity_id=appt.id)
     db.commit()
@@ -86,6 +124,13 @@ def list_for_day(user: Staff, db: DB, day: Annotated[datetime | None, Query()] =
         .order_by(Appointment.starts_at)
     )
     return list(db.scalars(stmt))
+
+
+@router.get("/to-move", response_model=list[AppointmentOut])
+def to_move(user: Staff, db: DB):
+    """Upcoming bookings at times that are now closed: a doctor's day off or changed
+    hours, a practice closure or a public holiday. A doctor sees only their own."""
+    return bookings_to_move(db, user.practice_id, user.id if user.role == Role.doctor else None)
 
 
 @router.get("/queue", response_model=list[QueueEntry])
@@ -148,6 +193,7 @@ def _appt(db: Session, practice_id: str, appointment_id: str) -> Appointment:
     return appt
 
 
+MOVABLE = (AppointmentStatus.booked, AppointmentStatus.confirmed, AppointmentStatus.no_show)
 CALLABLE = {
     # A nurse calls patients who are waiting; a doctor calls them once the
     # nurse has finished (or straight from the waiting room, e.g. no vitals).

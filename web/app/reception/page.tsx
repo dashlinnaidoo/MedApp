@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import InvoiceItems from "../InvoiceItems";
 import Pill from "../Pill";
 import StaffNav from "../StaffNav";
+import { MoveList, moveLink } from "../WorkCalendar";
 import {
   API_URL, BILL_TO, TIME_ZONE, api, formatTime, getToken, label, rands,
   type Appointment, type FrontDeskVisit, type Patient, type QueueEntry,
@@ -33,6 +34,7 @@ export default function ReceptionDashboard() {
   const isToday = day === localDay();
   const [visits, setVisits] = useState<FrontDeskVisit[]>([]);
   const [toVerify, setToVerify] = useState<{ patient: Patient; starts_at: string; has_medical_aid: boolean }[]>([]);
+  const [toMove, setToMove] = useState<Appointment[]>([]);
   const [room, setRoom] = useState("");
   const deskRole = me && ["receptionist", "billing_admin", "practice_manager", "system_admin"].includes(me.role);
 
@@ -44,6 +46,7 @@ export default function ReceptionDashboard() {
       ]);
       setAppointments(a);
       setQueue(q);
+      api<Appointment[]>("/appointments/to-move").then(setToMove).catch(() => {});
       if (deskRole) {
         const [v, tv] = await Promise.all([
           api<FrontDeskVisit[]>(`/front-desk/visits?day=${day}T10:00:00`),
@@ -126,6 +129,15 @@ export default function ReceptionDashboard() {
           <div className="clin"><b>{count("with_doctor")}</b><span>With doctor</span></div>
           <div className="done"><b>{count("completed")}</b><span>Seen</span></div>
         </div>
+
+        {toMove.length > 0 && (
+          <section className="card">
+            <h2>Bookings to move</h2>
+            <p className="muted">{me.role === "doctor" ? "Your patients who" : "These patients"} are still booked at a time that is now closed: a day off, changed hours,
+              a public holiday or a practice closure. Phone them, then move the booking. They get no reminder until it is moved.</p>
+            <MoveList rows={toMove} />
+          </section>
+        )}
 
         {deskRole && toVerify.length > 0 && (
           <section className="card">
@@ -226,7 +238,7 @@ export default function ReceptionDashboard() {
                       ) : (<>
                         {next && isToday && <button className="small" onClick={() => setStatus(a, next.status)}>{next.label}</button>}
                         {next && isToday && <button className="small secondary" style={{ marginLeft: 6 }} onClick={() => setStatus(a, "no_show")}>Didn&apos;t arrive</button>}
-                        {next && <Link href={`/book?patient=${a.patient_id}&reschedule=${a.id}&type=${encodeURIComponent(a.consultation_type)}`} style={{ marginLeft: 6 }}>Move</Link>}
+                        {next && <Link href={moveLink(a)} style={{ marginLeft: 6 }}>Move</Link>}
                         {next && <a href="#" className="muted" style={{ marginLeft: 8 }} onClick={(e) => { e.preventDefault(); setCancelling(a.id); setCancelReason(CANCEL_REASONS[0]); }}>Cancel</a>}
                       </>)}
                       {a.status === "no_show" && isToday && (

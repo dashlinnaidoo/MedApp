@@ -42,7 +42,7 @@ def test_cancel_reason_and_claim_rejection_reason(client, db_session, practice):
     log = db_session.query(AuditLog).filter_by(action="status", entity_id=appt["id"]).one()
     assert log.detail["reason"] == "Patient cancelled"
 
-    _, appt2 = booked_patient(client, h)
+    _, appt2 = booked_patient(client, h, first_name="Second", mobile_number="0825550001")
     c = client.post("/consultations", json={"appointment_id": appt2["id"]}, headers=h["doc"]).json()
     client.patch(f"/consultations/{c['id']}", json={"diagnoses": [{"code": "I10"}],
                                                     "procedures": [{"code": "0190"}]}, headers=h["doc"])

@@ -8,6 +8,7 @@ import { CASHIER, CLINICAL, FRONT_DESK, nice, setToken, type Me } from "@/lib/ap
 const ICONS: Record<string, string> = {
   today: "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 14h.01M12 14h.01M16 14h.01",
   book: "M8 2v4M16 2v4M21 13V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8M3 10h18M16 19h6M19 16v6",
+  calendar: "M8 2v4M16 2v4M3 10h18M21 12V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7M17 17l5 5M22 17l-5 5",
   patients: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
   results: "M9 2v6L4 18a2 2 0 0 0 1.8 3h12.4a2 2 0 0 0 1.8-3L15 8V2M8 2h8M7 15h10",
   billing: "M4 2v20l3-2 3 2 3-2 3 2 3-2 1 .7V2l-1 .7-3-2-3 2-3-2-3 2-3-2zM16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8M12 17.5v-11",
@@ -26,6 +27,7 @@ const LINKS: { href: string; text: string; icon: string; roles: string[] }[] = [
   { href: "/reception", text: "Today", icon: "today", roles: FRONT_DESK },
   { href: "/book", text: "Book a visit", icon: "book", roles: FRONT_DESK },
   { href: "/patients", text: "Patients", icon: "patients", roles: FRONT_DESK },
+  { href: "/calendar", text: "My calendar", icon: "calendar", roles: ["doctor"] },
   { href: "/results", text: "Results", icon: "results", roles: [...CLINICAL, "system_admin"] },
   { href: "/billing", text: "Billing", icon: "billing", roles: CASHIER },
   { href: "/staff", text: "Practice and staff", icon: "staff", roles: ["practice_manager", "system_admin"] },

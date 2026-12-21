@@ -24,6 +24,7 @@ export default function Book() {
   const [type, setType] = useState(TYPES[0]);
   const [source, setSource] = useState("phone_call");
   const [slots, setSlots] = useState<string[]>([]);
+  const [closed, setClosed] = useState("");
   const [done, setDone] = useState<Appointment | null>(null);
   const [error, setError] = useState("");
   // /book?reschedule=<appointment id> cancels the old booking once the new one is made.
@@ -31,7 +32,12 @@ export default function Book() {
 
   useEffect(() => {
     if (!me) return;
-    api<Practitioner[]>("/practitioners").then((d) => { setDoctors(d); if (d[0]) setDoctorId(d[0].id); });
+    api<Practitioner[]>("/practitioners").then((d) => {
+      setDoctors(d);
+      const asked = new URLSearchParams(window.location.search).get("doctor");
+      const first = d.find((x) => x.id === asked) ?? d[0];
+      if (first) setDoctorId(first.id);
+    });
     const q = new URLSearchParams(window.location.search);
     const pid = q.get("patient");
     if (pid) api<Patient>(`/patients/${pid}`).then(setPatient).catch(() => {});
@@ -43,6 +49,11 @@ export default function Book() {
   useEffect(() => {
     if (!doctorId || !day) return;
     api<string[]>(`/availability?practitioner_id=${doctorId}&day=${day}`).then(setSlots).catch(() => setSlots([]));
+    setClosed("");
+    let current = true;
+    api<{ reason: string | null }>(`/availability/closed?practitioner_id=${doctorId}&day=${day}`)
+      .then((r) => { if (current) setClosed(r.reason ?? ""); }).catch(() => {});
+    return () => { current = false; };
   }, [doctorId, day, done]);
 
   async function book(startsAt: string, src: string) {
@@ -51,13 +62,9 @@ export default function Book() {
       const appt = await api<Appointment>("/appointments", {
         method: "POST",
         body: JSON.stringify({ patient_id: patient!.id, starts_at: startsAt, practitioner_id: doctorId || null,
-          consultation_type: type, source: src }),
+          consultation_type: type, source: src, replaces_id: reschedule }),
       });
-      if (reschedule) {
-        await api(`/appointments/${reschedule}/status`, { method: "PATCH",
-          body: JSON.stringify({ status: "cancelled", reason: "Rescheduled" }) }).catch(() => {});
-        setReschedule(null);
-      }
+      setReschedule(null);
       setDone(appt);
     } catch (err) { setError((err as Error).message); }
   }
@@ -125,7 +132,7 @@ export default function Book() {
             </div>
             {error && <p className="alert">{error}</p>}
             <h3>Open times</h3>
-            {slots.length === 0 && <p className="muted">No open times on this day.</p>}
+            {slots.length === 0 && <p className={closed ? "notice" : "muted"}>{closed ? `${closed} Pick another day or doctor.` : "No open times left on this day."}</p>}
             <div className="slots">
               {slots.map((s) => (
                 <button key={s} className="secondary" onClick={() => book(s, source)}>{formatTime(s)}</button>

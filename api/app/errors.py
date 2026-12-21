@@ -23,6 +23,8 @@ LABELS = {
     "id_number": "ID number", "mobile_number": "Cellphone number", "email": "Email",
     "sick_note_days": "Sick note days", "amount_cents": "Amount", "unit_cents": "Price",
     "quantity": "Quantity", "duration_minutes": "Length of the appointment", "starts_at": "Appointment time",
+    "first_day": "First day off", "last_day": "Last day off",
+    "start_time": "Start time", "end_time": "End time", "slot_minutes": "Length of a visit",
     "password": "Password", "reason": "Reason", "data_base64": "File", "code": "Code",
 }
 

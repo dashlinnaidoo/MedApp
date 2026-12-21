@@ -283,6 +283,7 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
   const days = Array.from({ length: 21 }, (_, i) => dayKey(new Date(Date.now() + i * 86400000)));
   const [day, setDay] = useState(days[1]);
   const [slots, setSlots] = useState<string[] | null>(null);
+  const [closed, setClosed] = useState("");
   const [visitType, setVisitType] = useState(PATIENT_VISIT_TYPES[0]);
   const [picked, setPicked] = useState<string | null>(null);
   const [booked, setBooked] = useState<Appointment | null>(null);
@@ -299,6 +300,11 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
     setSlots(null);
     api<string[]>(`/portal/availability?practitioner_id=${doctorId}&day=${day}`, {}, token)
       .then(setSlots).catch(() => setSlots([]));
+    setClosed("");
+    let current = true;
+    api<{ reason: string | null }>(`/portal/availability/closed?practitioner_id=${doctorId}&day=${day}`, {}, token)
+      .then((r) => { if (current) setClosed(r.reason ?? ""); }).catch(() => {});
+    return () => { current = false; };
   }, [token, doctorId, day]);
 
   async function book(slot: string) {
@@ -356,7 +362,7 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
       </div>
       <h3>Time</h3>
       {slots === null && <p className="muted">Checking open times…</p>}
-      {slots?.length === 0 && <p className="muted">No open times on this day. Try another day or doctor.</p>}
+      {slots?.length === 0 && <p className={closed ? "notice" : "muted"}>{closed || "No open times left on this day."} Try another day or doctor.</p>}
       <div className="slots">
         {slots?.map((s) => <button key={s} className={picked === s ? "" : "secondary"} onClick={() => setPicked(s)}>{formatTime(s)}</button>)}
       </div>
