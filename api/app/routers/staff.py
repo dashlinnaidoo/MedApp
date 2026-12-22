@@ -9,13 +9,14 @@ from sqlalchemy.orm import Session
 from .. import audit
 from ..db import get_db
 from ..holidays import public_holidays
-from ..models import DayOff, Practice, PractitionerSchedule, Role, StaffUser
+from ..models import DayOff, Practice, PractitionerSchedule, Role, StaffDevice, StaffUser
 from ..realtime import hub
 from ..scheduling import bookings_to_move, days_off, local_day, open_slots, why_no_times
 from ..schemas import (
     ClosedOut,
     DayOffIn,
     DayOffOut,
+    DeviceIn,
     HolidayOut,
     HolidayWorkIn,
     MfaSetupOut,
@@ -98,6 +99,28 @@ def setup_mfa(user: Anyone, db: DB):
     db.commit()
     uri = pyotp.TOTP(secret).provisioning_uri(name=user.email, issuer_name="MediFlow Practice")
     return MfaSetupOut(secret=secret, otpauth_uri=uri)
+
+
+@router.post("/staff-devices", status_code=204)
+def register_staff_device(body: DeviceIn, user: Anyone, db: DB):
+    """Remember this phone, so urgent and overdue tasks arrive as notifications."""
+    dev = db.scalar(select(StaffDevice).where(StaffDevice.push_token == body.push_token))
+    if dev is None:
+        db.add(StaffDevice(practice_id=user.practice_id, staff_id=user.id, push_token=body.push_token,
+                           platform=body.platform))
+    else:
+        dev.practice_id, dev.staff_id, dev.platform = user.practice_id, user.id, body.platform
+    db.commit()
+
+
+@router.post("/staff-devices/remove", status_code=204)
+def remove_staff_device(body: DeviceIn, user: Anyone, db: DB):
+    """Called on sign-out, so a shared phone stops getting this person's notifications."""
+    dev = db.scalar(select(StaffDevice).where(StaffDevice.push_token == body.push_token,
+                                              StaffDevice.staff_id == user.id))
+    if dev:
+        db.delete(dev)
+        db.commit()
 
 
 PRACTICE_FIELDS = ("name", "bhf_practice_number", "address", "phone", "email", "vat_number")

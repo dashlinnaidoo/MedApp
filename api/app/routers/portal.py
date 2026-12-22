@@ -31,6 +31,7 @@ from ..models import (
     DocumentKind,
     Invoice,
     InvoiceStatus,
+    OutboundMessage,
     Patient,
     PatientDevice,
     PatientDocument,
@@ -40,7 +41,7 @@ from ..models import (
     Role,
     StaffUser,
 )
-from ..notifications import send_push, send_sms
+from ..notifications import SIGN_IN_CODE, forget_devices, send_push, send_sms
 from ..phone import normalise_za_mobile
 from ..realtime import hub
 from ..scheduling import is_open, open_slots, slot_length, why_no_times
@@ -59,6 +60,7 @@ from ..schemas import (
     PatientOut,
     PatientUpdate,
     PortalDocumentIn,
+    PortalMessageOut,
     PortalResultOut,
     PortalVisitOut,
     PractitionerOut,
@@ -146,12 +148,16 @@ def request_code(body: OtpRequestIn, db: DB):
             code_hash=bcrypt.hashpw(code.encode(), bcrypt.gensalt()).decode(),
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
         ))
+        db.commit()  # saved before anything is sent, so a slow push server holds no lock
         text = f"Your MediFlow sign-in code is {code}. It expires in 10 minutes."
         # Phones the patient signed in on before get a push notification;
         # otherwise (or if push fails) the code goes by SMS.
         tokens = list(db.scalars(select(PatientDevice.push_token)
                                  .where(PatientDevice.patient_id == p.id)))
-        if not send_push(tokens, "MediFlow sign-in code", text, {"type": "login_code", "code": code}):
+        sent = send_push(tokens, "MediFlow sign-in code", text, {"type": "login_code", "code": code})
+        if sent.gone:
+            forget_devices(db, sent.gone)
+        if not sent:
             send_sms(db, p, mobile, text)
         db.commit()
         if get_settings().sms_provider == "console":
@@ -373,6 +379,22 @@ def remove_device(body: DeviceIn, patient: Me, db: DB):
     if dev:
         db.delete(dev)
         db.commit()
+
+
+@router.get("/notifications", response_model=list[PortalMessageOut])
+def my_messages(patient: Me, db: DB):
+    """What the practice sent this family, newest first, whether or not the
+    notification reached the phone. One-time codes are never listed."""
+    ids = _allowed_patient_ids(db, patient)
+    names = {p.id: f"{p.first_name} {p.last_name}"
+             for p in db.scalars(select(Patient).where(Patient.id.in_(ids)))}
+    rows = db.scalars(select(OutboundMessage).where(
+        OutboundMessage.practice_id == patient.practice_id, OutboundMessage.patient_id.in_(ids),
+        OutboundMessage.title.is_not(None), OutboundMessage.title != SIGN_IN_CODE,
+    ).order_by(OutboundMessage.created_at.desc(), OutboundMessage.id).limit(50))
+    return [PortalMessageOut(id=m.id, patient_id=m.patient_id, patient_name=names.get(m.patient_id, ""),
+                             title=m.title, body=m.body, data=m.data or {}, created_at=m.created_at)
+            for m in rows]
 
 
 # --- scanned documents ----------------------------------------------------

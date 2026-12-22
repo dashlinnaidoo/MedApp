@@ -590,6 +590,26 @@ class DeviceIn(BaseModel):
     platform: str = "unknown"
 
 
+class PortalMessageOut(BaseModel):
+    id: str
+    patient_id: str
+    patient_name: str
+    title: str
+    body: str
+    # What it is about, e.g. {"type": "visit_summary"}, so the app can open the right screen.
+    data: dict
+    created_at: datetime
+
+
+class PrintMessageOut(BaseModel):
+    id: str
+    patient_id: str
+    patient_name: str
+    title: str
+    body: str
+    created_at: datetime
+
+
 class CodeRequestOut(BaseModel):
     detail: str
     # Only filled in development (SMS_PROVIDER=console), so the app can show
@@ -835,3 +855,91 @@ class SignupIn(PersonChecks):
 class SignupCardOut(BaseModel):
     details: CardDetailsOut | None = None
     message: str
+
+
+# --- tasks --------------------------------------------------------------
+class TaskIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    kind: Literal["general", "clinical"] = "general"
+    detail: str = Field(default="", max_length=2000)
+    assigned_role: Role | None = None
+    assigned_to_id: str | None = None
+    priority: Literal["urgent", "high", "normal", "low"] = "normal"
+    due_at: datetime | None = None
+    patient_id: str | None = None
+    appointment_id: str | None = None
+    # Made up by the screen for each new form, so a double tap adds one task.
+    request_id: str | None = Field(default=None, max_length=60)
+
+    @field_validator("title")
+    @classmethod
+    def _title_not_blank(cls, v: str):
+        if not v.strip():
+            raise FormError("Say what needs to be done.")
+        return v
+
+
+class TaskAssignIn(BaseModel):
+    assigned_to_id: str | None = None
+
+
+class TaskOutcomeIn(BaseModel):
+    outcome: str = Field(default="", max_length=300)
+
+
+class TaskNoteIn(BaseModel):
+    note: str = Field(min_length=1, max_length=1000)
+
+
+class TaskOut(ORM):
+    id: str
+    kind: str
+    kind_label: str = ""
+    clinical: bool = False
+    title: str
+    detail: str
+    status: str
+    priority: str
+    assigned_role: str
+    assigned_to_id: str | None
+    assigned_to_name: str = ""
+    due_at: datetime | None
+    overdue: bool = False
+    needs_outcome: bool = False
+    escalated_at: datetime | None
+    patient_id: str | None
+    patient_name: str = ""
+    appointment_id: str | None
+    invoice_id: str | None
+    related_type: str | None
+    related_id: str | None
+    completion_criteria: str
+    link: str | None
+    created_at: datetime
+    completed_at: datetime | None
+    outcome: str | None
+
+
+class TaskEventOut(ORM):
+    action: str
+    actor_name: str
+    note: str
+    at: datetime
+
+
+class TaskDetailOut(TaskOut):
+    events: list[TaskEventOut]
+
+
+class TaskKindCount(BaseModel):
+    kind: str
+    label: str
+    count: int
+
+
+class TaskSummaryOut(BaseModel):
+    total: int
+    mine: int
+    urgent: int
+    overdue: int
+    kinds: list[TaskKindCount]

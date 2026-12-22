@@ -14,8 +14,13 @@ from app.db import Base
 
 
 def _alembic(url: str, *args: str) -> None:
-    r = subprocess.run([sys.executable, "-m", "alembic", *args], cwd=Path(__file__).parents[1],
-                       env={**os.environ, "DATABASE_URL": url}, capture_output=True, text=True)
+    r = subprocess.run(
+        [sys.executable, "-m", "alembic", *args],
+        cwd=Path(__file__).parents[1],
+        env={**os.environ, "DATABASE_URL": url},
+        capture_output=True,
+        text=True,
+    )
     assert r.returncode == 0, r.stderr
 
 
@@ -25,8 +30,11 @@ def test_migrations_match_models(tmp_path: Path):
     engine = create_engine(url)
     with engine.connect() as conn:
         diffs = compare_metadata(MigrationContext.configure(conn), Base.metadata)
-    wrong = [d for d in diffs if isinstance(d, tuple)
-             and d[0] in ("add_table", "remove_table", "add_column", "remove_column")]
+    wrong = [
+        d
+        for d in diffs
+        if isinstance(d, tuple) and d[0] in ("add_table", "remove_table", "add_column", "remove_column")
+    ]
     assert wrong == []
 
     _alembic(url, "downgrade", "base")

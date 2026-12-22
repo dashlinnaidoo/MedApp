@@ -19,6 +19,12 @@ class Settings(BaseSettings):
     # "console" prints messages instead of sending them. Swap for a real
     # provider (e.g. Clickatell, BulkSMS) in production.
     sms_provider: str = "console"
+    # Phone notifications: "expo" sends them through Expo's push service,
+    # "console" only prints them.
+    push_provider: str = "expo"
+    # Run the timed jobs (reminders, overdue tasks) inside the API. Several
+    # servers can all leave this on: each job is claimed by one of them.
+    run_jobs: bool = True
     # Reading medical aid cards: "claude" sends the card photo to Claude to
     # read the scheme, plan and member number, "off" turns this off (staff and
     # patients then type the details). Credentials come from ANTHROPIC_API_KEY
