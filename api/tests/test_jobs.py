@@ -113,7 +113,7 @@ def test_the_real_jobs(client, db_session, practice, monkeypatch):
         )
     )
     db_session.commit()
-    assert set(jobs.JOBS) == {"reminders", "escalate_overdue", "sweep_tasks"}
+    assert set(jobs.JOBS) == {"reminders", "escalate_overdue", "sweep_tasks", "waitlist"}
     done = jobs.run_due(now)
     assert done["reminders"] == 1 and done["escalate_overdue"] == 1 and "sweep_tasks" in done
     assert jobs.run_due(now) == {}

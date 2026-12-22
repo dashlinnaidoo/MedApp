@@ -16,7 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit, booking, visit_types
+from .. import audit, booking, visit_types, waitlist
 from .. import documents as docs
 from .. import results_catalogue as cat
 from ..billing import to_out
@@ -283,6 +283,8 @@ def cancel(appointment_id: str, patient: Me, db: DB):
         raise HTTPException(409, "This appointment can no longer be cancelled online")
     appt.status = AppointmentStatus.cancelled
     close_for_visit(db, appt, "The patient cancelled the booking", f"patient:{patient.id}")
+    if appt.practitioner_id:
+        waitlist.offer_slot(db, appt.practitioner_id, appt.starts_at, appt.duration_minutes)
     audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}",
                  action="cancel", entity="appointment", entity_id=appt.id)
     db.commit()

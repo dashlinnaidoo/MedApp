@@ -26,6 +26,7 @@ from .routers import (
     staff,
     tasks,
     visits,
+    waitlist,
 )
 
 # localhost and private network addresses (home and office Wi-Fi), any port.
@@ -64,7 +65,7 @@ app.add_middleware(
 )
 
 for r in (auth, staff, patients, appointments, checkin, consultations, billing, documents, results, signup,
-          portal, visits, tasks, messages, booking_setup):
+          portal, visits, tasks, messages, booking_setup, waitlist):
     app.include_router(r.router)
 
 

@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from . import audit
+from . import audit, waitlist
 from .calendar import calendar_url
 from .models import Appointment, AppointmentStatus, Role, StaffUser
 from .notifications import notify_patient
@@ -102,4 +102,6 @@ def move(
         {"type": "appointment", "appointment_id": appt.id},
     )
     db.flush()
+    if old_doctor:
+        waitlist.offer_slot(db, old_doctor, old_start, appt.duration_minutes, not_to=appt.patient_id)
     return appt

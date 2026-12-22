@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit, visit_types
+from .. import audit, visit_types, waitlist
 from ..activity import visit_activity
 from ..calendar import calendar_url
 from ..db import get_db
@@ -128,6 +128,8 @@ def book(body: AppointmentIn, user: Staff, db: DB):
                                                     "reason": "Rescheduled", "moved_to": appt.id})
         replaces.status = AppointmentStatus.cancelled
         close_for_visit(db, replaces, "The booking was moved", user.id)
+        if replaces.practitioner_id:
+            waitlist.offer_slot(db, replaces.practitioner_id, replaces.starts_at, replaces.duration_minutes)
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="create",
                  entity="appointment", entity_id=appt.id)
     db.commit()
@@ -194,6 +196,8 @@ def set_status(appointment_id: str, body: StatusIn, user: Staff, db: DB):
                        {"type": "appointment", "appointment_id": appt.id})
     if body.status == AppointmentStatus.cancelled:
         close_for_visit(db, appt, "The booking was cancelled", user.id)
+        if appt.practitioner_id and old in (AppointmentStatus.booked, AppointmentStatus.confirmed):
+            waitlist.offer_slot(db, appt.practitioner_id, appt.starts_at, appt.duration_minutes)
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="status",
                  entity="appointment", entity_id=appt.id,
                  detail={"from": old.value, "to": body.status.value,

@@ -23,6 +23,7 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
+from . import waitlist
 from .calendar import calendar_url
 from .config import get_settings
 from .db import SessionLocal
@@ -109,6 +110,7 @@ JOBS: dict[str, Job] = {
     "reminders": Job(send_reminders, timedelta(minutes=15)),
     "sweep_tasks": Job(sweep_tasks, timedelta(minutes=15)),
     "escalate_overdue": Job(escalate_overdue, timedelta(minutes=15)),
+    "waitlist": Job(waitlist.run, timedelta(minutes=1)),
 }
 # After an error, don't wait for the job's next turn, which may be tomorrow.
 RETRY_AFTER = timedelta(minutes=5)

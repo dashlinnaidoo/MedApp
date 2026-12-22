@@ -72,3 +72,58 @@ class MoveIn(BaseModel):
     practitioner_id: str | None = None
 
     _local = field_validator("starts_at", mode="after")(classmethod(lambda cls, v: _practice_time(v)))
+
+
+# --- waiting list --------------------------------------------------------------
+PartOfDay = Literal["any", "morning", "afternoon"]
+
+
+class WaitlistIn(BaseModel):
+    # Empty means any doctor.
+    practitioner_id: str | None = None
+    from_day: date
+    to_day: date
+    part_of_day: PartOfDay = "any"
+    visit_type: str = Field(default="", max_length=100)
+
+
+class PortalWaitlistIn(WaitlistIn):
+    for_patient_id: str | None = None
+
+
+class StaffWaitlistIn(WaitlistIn):
+    patient_id: str
+
+
+class WaitlistUpdate(BaseModel):
+    practitioner_id: str | None = None
+    from_day: date | None = None
+    to_day: date | None = None
+    part_of_day: PartOfDay | None = None
+    visit_type: str | None = Field(default=None, max_length=100)
+
+
+class OfferOut(ORM):
+    id: str
+    practitioner_id: str
+    practitioner_name: str = ""
+    starts_at: datetime
+    duration_minutes: int
+    expires_at: datetime
+
+
+class WaitlistOut(ORM):
+    id: str
+    patient_id: str
+    patient_name: str = ""
+    patient_mobile: str | None = None
+    practitioner_id: str | None
+    practitioner_name: str = ""
+    from_day: date
+    to_day: date
+    part_of_day: str
+    visit_type: str
+    status: str
+    created_at: datetime
+    # A time waiting for this patient's answer.
+    offer: OfferOut | None = None
