@@ -16,6 +16,8 @@ from .conftest import add_all_day_schedule, login, make_staff, patient_token
 def team(client, db_session, practice):
     people = {"desk": Role.receptionist, "nurse": Role.nurse, "doc": Role.doctor, "bill": Role.billing_admin}
     users = {k: make_staff(db_session, practice, f"{k}@a.test", r) for k, r in people.items()}
+    # Medical aid claims need both numbers.
+    practice.bhf_practice_number, users["doc"].hpcsa_number = "1234567", "MP0000001"
     db_session.add(Tariff(practice_id=practice.id, code="0190", description="GP consultation",
                           amount_cents=45000))
     db_session.commit()
@@ -125,8 +127,13 @@ def test_patient_is_not_asked_to_pay_what_the_medical_aid_is_paying(client, team
     client.post(f"{url}/send-to-medical-aid", headers=team["desk"])
     st = client.get("/portal/statement", headers=ph).json()
     assert (st["balance_cents"], st["awaiting_medical_aid_cents"]) == (0, 45000)
-    # Rejected: now it is the patient's to sort out.
-    client.post(f"{url}/claim-status", json={"claim_status": "rejected"}, headers=team["bill"])
+    # Rejected: it only becomes the patient's once staff say so.
+    claim = client.get(f"{url}/claim", headers=team["bill"]).json()["id"]
+    client.post(f"/claims/{claim}/response", json={"status": "rejected", "category": "benefits_exhausted"},
+                headers=team["bill"])
+    st = client.get("/portal/statement", headers=ph).json()
+    assert (st["balance_cents"], st["awaiting_medical_aid_cents"]) == (0, 45000)
+    client.post(f"/claims/{claim}/settle", json={"outcome": "patient_owes"}, headers=team["bill"])
     st = client.get("/portal/statement", headers=ph).json()
     assert (st["balance_cents"], st["awaiting_medical_aid_cents"]) == (45000, 0)
 

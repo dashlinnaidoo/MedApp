@@ -26,6 +26,10 @@ LABELS = {
     "first_day": "First day off", "last_day": "Last day off",
     "start_time": "Start time", "end_time": "End time", "slot_minutes": "Length of a visit",
     "password": "Password", "reason": "Reason", "data_base64": "File", "code": "Code",
+    "sent_on": "Date sent", "paid_on": "Payment date", "paid_cents": "Amount paid",
+    "covers_cents": "What the scheme covers",
+    "copay_cents": "Co-payment", "approved_cents": "Approved amount", "follow_up_on": "Follow-up date",
+    "how_to_claim": "How to claim", "items": "List of claims",
 }
 
 

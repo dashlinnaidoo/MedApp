@@ -49,9 +49,14 @@ def test_cancel_reason_and_claim_rejection_reason(client, db_session, practice):
     client.post(f"/consultations/{c['id']}/sign", headers=h["doc"])
     inv = client.get("/invoices", params={"status": "draft"}, headers=h["bill"]).json()[0]
     client.post(f"/invoices/{inv['id']}/approve", headers=h["doc"])
-    out = client.post(f"/invoices/{inv['id']}/claim-status", headers=h["bill"],
-                      json={"claim_status": "rejected", "note": "Benefits exhausted"}).json()
-    assert out["claim_status"] == "rejected" and out["claim_note"] == "Benefits exhausted"
+    pid = inv["patient_id"]
+    client.post(f"/patients/{pid}/medical-aid/verify", json={"verified": True}, headers=h["desk"])
+    client.post(f"/invoices/{inv['id']}/send-to-medical-aid", headers=h["desk"])
+    claim = client.get(f"/invoices/{inv['id']}/claim", headers=h["bill"]).json()
+    client.post(f"/claims/{claim['id']}/response", headers=h["bill"],
+                json={"status": "rejected", "category": "benefits_exhausted"})
+    out = client.get(f"/invoices/{inv['id']}", headers=h["bill"]).json()
+    assert out["claim_status"] == "rejected" and out["claim_note"] == "Benefits used up"
 
 
 def test_website_on_another_device_on_the_wifi_is_allowed(client):

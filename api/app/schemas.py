@@ -552,6 +552,9 @@ class InvoiceOut(BaseModel):
     patient_estimate_cents: int
     # Part of the balance a medical aid has been asked for and hasn't answered yet.
     awaiting_medical_aid_cents: int = 0
+    # "checked": the split comes from a benefit check. "not_checked": all of it is
+    # claimed, and what the patient pays isn't known yet.
+    estimate_basis: str = "not_checked"
     claim_status: str
     claim_note: str | None = None
     # Medical Schemes Act reg 6: a scheme may refuse a claim sent after the end of

@@ -1,5 +1,5 @@
 """The end of a visit: what reception sees once the doctor has signed, sending
-the bill to the medical aid, and calendar links for patients.
+the claim, and calendar links for patients.
 
 Reception reads the doctor's notes and billing instructions so it can bill
 correctly. Every view is audited.
@@ -13,9 +13,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit
+from .. import audit, claims
 from .. import calendar as cal
 from ..billing import account_holder, to_out
+from ..claim_schemas import ClaimSentIn
 from ..db import get_db
 from ..models import (
     Appointment,
@@ -88,32 +89,19 @@ def _draft_or_approved(db: Session, user: StaffUser, invoice_id: str) -> Invoice
 
 
 @router.post("/invoices/{invoice_id}/send-to-medical-aid", response_model=InvoiceOut)
-def send_to_medical_aid(invoice_id: str, user: FrontDesk, db: DB):
-    """Finalise the invoice and send the claim to the patient's medical aid.
-
-    Until a claims switch is connected (Phase 2), this marks the claim as
-    submitted so it can be sent from the switch's portal and tracked here.
+def send_to_medical_aid(invoice_id: str, user: FrontDesk, db: DB, body: ClaimSentIn | None = None):
+    """Finalise the invoice and record that staff sent the claim to the patient's
+    medical aid themselves. MediFlow doesn't send anything to a scheme.
     """
     inv = db.get(Invoice, invoice_id)
     if inv is None or inv.practice_id != user.practice_id:
         raise HTTPException(404, "Invoice not found")
-    holder = db.get(Patient, inv.account_holder_id)
-    if not (holder.medical_aid_scheme and holder.medical_aid_number):
-        raise HTTPException(422, "This patient has no medical aid on file. Bill the patient instead.")
-    if holder.medical_aid_verified_at is None:
-        raise HTTPException(422, "Check the medical aid details against the card first (Verify on the "
-                                 "patient's page).")
-    if inv.claim_status in ("submitted", "accepted", "paid", "partially_paid"):
-        raise HTTPException(409, "This claim was already sent")
-    if not inv.icd10_codes:
-        raise HTTPException(422, "Medical aid claims need an ICD-10 code. "
-                                 "Ask the doctor to add the diagnosis.")
-    inv = _draft_or_approved(db, user, invoice_id)
-    inv.claim_status = "submitted"
-    inv.claim_note = f"Sent by {user.full_name} on {datetime.now(timezone.utc):%d %b %Y}"
-    audit.record(db, practice_id=user.practice_id, actor=user.id, action="claim_submitted",
-                 entity="invoice", entity_id=inv.id, detail={"scheme": holder.medical_aid_scheme})
-    db.commit()
+    try:
+        claims.mark_sent(db, claims.ensure_claim(db, inv), user, **(body or ClaimSentIn()).model_dump())
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
     hub.notify(user.practice_id, {"type": "invoice.changed", "id": inv.id})
     return to_out(db, inv)
 
@@ -124,8 +112,9 @@ def bill_patient(invoice_id: str, user: FrontDesk, db: DB):
     or when the doctor said not to claim)."""
     inv = _draft_or_approved(db, user, invoice_id)
     if inv.claim_status != "not_submitted":
-        raise HTTPException(409, "This invoice was already sent to the medical aid")
+        raise HTTPException(409, "This invoice was already claimed. Decide what happens to it under Claims.")
     inv.medical_aid_estimate_cents = 0
+    claims.billed_to_patient(db, inv, user)
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="bill_patient",
                  entity="invoice", entity_id=inv.id)
     db.commit()

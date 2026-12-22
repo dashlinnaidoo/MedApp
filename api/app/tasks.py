@@ -90,6 +90,11 @@ KINDS: dict[str, KindInfo] = {
     ),
     "correct_claim": KindInfo("Claims to correct", "billing_admin", "The claim is corrected and sent again."),
     "follow_up_claim": KindInfo("Claims to follow up", "billing_admin", "The scheme's answer is captured."),
+    "short_payment": KindInfo(
+        "Short payments from schemes",
+        "billing_admin",
+        "The scheme is asked again, the patient is billed or the rest is written off.",
+    ),
     "collect_payment": KindInfo("Accounts to collect", "billing_admin", "The account is paid or arranged."),
 }
 CLINICAL_KINDS = tuple(k for k, v in KINDS.items() if v.clinical)

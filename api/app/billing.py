@@ -7,9 +7,23 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .claim_schemas import ReceiptOut
 from .config import get_settings
-from .models import Consultation, Invoice, InvoiceLine, InvoiceStatus, Patient, Tariff
+from .models import (
+    Consultation,
+    Invoice,
+    InvoiceLine,
+    InvoiceStatus,
+    Patient,
+    Payment,
+    PaymentMethod,
+    Practice,
+    StaffUser,
+    Tariff,
+)
 from .schemas import InvoiceLineOut, InvoiceOut, PaymentOut
+
+WITH_MEDICAL_AID = ("submitted", "pending", "accepted", "rejected", "partially_paid")
 
 
 def next_invoice_number(db: Session, practice_id: str) -> str:
@@ -26,12 +40,16 @@ def account_holder(db: Session, patient: Patient) -> Patient:
 
 
 def estimate_medical_aid(db: Session, inv: Invoice, bill_to: str | None) -> int:
-    """Until a claims switch confirms benefits, assume the medical aid covers the
-    full amount for members and nothing for private patients. The doctor can say
-    the patient pays privately (e.g. not covered, or asked not to claim)."""
-    patient = db.get(Patient, inv.patient_id)
-    member = patient.medical_aid_number or account_holder(db, patient).medical_aid_number
-    return total_cents(inv) if member and bill_to != "private" else 0
+    """The part to claim. After a benefit check it is what the scheme said it
+    covers. Before one, the whole amount is claimed, which says nothing about what
+    the scheme will pay (see ``claims.split_basis``). The doctor can say the
+    patient pays privately (e.g. not covered, or asked not to claim)."""
+    from .claims import estimate
+
+    if bill_to == "private":
+        return 0
+    e = estimate(db, db.get(Patient, inv.patient_id), total_cents(inv))
+    return total_cents(inv) if e.basis == "not_checked" else e.aid_cents
 
 
 def draft_from_consultation(db: Session, c: Consultation, *, keep_lines: bool = False) -> Invoice | None:
@@ -47,6 +65,9 @@ def draft_from_consultation(db: Session, c: Consultation, *, keep_lines: bool = 
         return inv
     if c.bill_to == "no_charge":
         if inv is not None:
+            from .claims import forget
+
+            forget(db, inv)
             db.delete(inv)
         return None
     patient = db.get(Patient, c.patient_id)
@@ -71,11 +92,13 @@ def draft_from_consultation(db: Session, c: Consultation, *, keep_lines: bool = 
 
 
 def awaiting_medical_aid(inv: Invoice) -> int:
-    """What a submitted claim should still bring in. The patient isn't asked for
-    this part until the medical aid has answered."""
-    if inv.status != InvoiceStatus.approved or inv.claim_status not in ("submitted", "accepted"):
+    """The unpaid part of a claim that was sent. The patient isn't asked for it
+    while the scheme is busy, nor after a rejection or a short payment until
+    staff decide that the patient owes it (``claims.settle``)."""
+    if inv.status != InvoiceStatus.approved or inv.claim_status not in WITH_MEDICAL_AID:
         return 0
-    return max(0, min(total_cents(inv) - paid_cents(inv), inv.medical_aid_estimate_cents))
+    claimed = min(inv.medical_aid_estimate_cents, total_cents(inv))
+    return max(0, min(total_cents(inv) - paid_cents(inv), claimed - aid_paid_cents(inv)))
 
 
 def total_cents(inv: Invoice) -> int:
@@ -86,7 +109,13 @@ def paid_cents(inv: Invoice) -> int:
     return sum(p.amount_cents for p in inv.payments)
 
 
+def aid_paid_cents(inv: Invoice) -> int:
+    return sum(p.amount_cents for p in inv.payments if p.method == PaymentMethod.medical_aid)
+
+
 def to_out(db: Session, inv: Invoice) -> InvoiceOut:
+    from .claims import split_basis
+
     p = db.get(Patient, inv.patient_id)
     total, paid = total_cents(inv), paid_cents(inv)
     return InvoiceOut(
@@ -101,7 +130,7 @@ def to_out(db: Session, inv: Invoice) -> InvoiceOut:
         balance_cents=0 if inv.status == InvoiceStatus.void else total - paid,
         medical_aid_estimate_cents=min(inv.medical_aid_estimate_cents, total),
         patient_estimate_cents=max(total - inv.medical_aid_estimate_cents, 0),
-        awaiting_medical_aid_cents=awaiting_medical_aid(inv),
+        awaiting_medical_aid_cents=awaiting_medical_aid(inv), estimate_basis=split_basis(db, inv),
         claim_status=inv.claim_status, claim_note=inv.claim_note,
         service_date=(served := service_date(db, inv)), claim_deadline=add_months(served, 4),
         created_at=inv.created_at,
@@ -120,3 +149,17 @@ def add_months(d: date, months: int) -> date:
     y, m = divmod(d.month - 1 + months, 12)
     year, month = d.year + y, m + 1
     return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
+
+
+def receipt(db: Session, payment: Payment) -> ReceiptOut:
+    """Proof of one payment. It never says why the patient came."""
+    inv = payment.invoice
+    p, holder = db.get(Patient, inv.patient_id), db.get(Patient, inv.account_holder_id)
+    staff = db.get(StaffUser, payment.received_by)
+    return ReceiptOut(
+        id=payment.id, number=f"R-{payment.id[:8].upper()}", practice=db.get(Practice, inv.practice_id),
+        invoice_number=inv.number, patient_name=f"{p.first_name} {p.last_name}",
+        account_holder_name=f"{holder.first_name} {holder.last_name}", service_date=service_date(db, inv),
+        amount_cents=payment.amount_cents, method=payment.method.value, reference=payment.reference,
+        received_at=payment.received_at, received_by_name=staff.full_name if staff else "",
+        invoice_total_cents=total_cents(inv))

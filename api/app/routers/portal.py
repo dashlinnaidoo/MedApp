@@ -19,7 +19,8 @@ from sqlalchemy.orm import Session
 from .. import audit
 from .. import documents as docs
 from .. import results_catalogue as cat
-from ..billing import to_out
+from ..billing import receipt, to_out
+from ..claim_schemas import ReceiptOut
 from ..config import get_settings
 from ..db import get_db
 from ..models import (
@@ -37,6 +38,7 @@ from ..models import (
     PatientDocument,
     PatientLoginCode,
     PatientResult,
+    Payment,
     Practice,
     Role,
     StaffUser,
@@ -358,8 +360,18 @@ def statement(patient: Me, db: DB):
         Invoice.status == InvoiceStatus.approved).order_by(Invoice.created_at.desc())).all()
     out = [to_out(db, i) for i in rows]
     awaiting = sum(i.awaiting_medical_aid_cents for i in out)
+    for i in out:
+        i.claim_note = None  # for staff: it can say why a scheme refused
     return StatementOut(invoices=out, balance_cents=sum(i.balance_cents for i in out) - awaiting,
                         awaiting_medical_aid_cents=awaiting)
+
+
+@router.get("/payments/{payment_id}/receipt", response_model=ReceiptOut)
+def my_receipt(payment_id: str, patient: Me, db: DB):
+    x = db.get(Payment, payment_id)
+    if x is None or x.invoice.account_holder_id != patient.id:
+        raise HTTPException(404, "Payment not found")
+    return receipt(db, x)
 
 
 @router.post("/devices", status_code=204)

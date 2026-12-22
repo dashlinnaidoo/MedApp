@@ -24,6 +24,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
 from .calendar import calendar_url
+from .claims import follow_up_claims
 from .config import get_settings
 from .db import SessionLocal
 from .models import Appointment, AppointmentStatus, JobRun
@@ -107,6 +108,7 @@ JOBS: dict[str, Job] = {
     # Sweeping before escalating: work that sorted itself out isn't raised with the manager.
     "reminders": Job(send_reminders, timedelta(minutes=15)),
     "sweep_tasks": Job(sweep_tasks, timedelta(minutes=15)),
+    "claims_follow_up": Job(follow_up_claims, timedelta(minutes=15)),
     "escalate_overdue": Job(escalate_overdue, timedelta(minutes=15)),
 }
 # After an error, don't wait for the job's next turn, which may be tomorrow.

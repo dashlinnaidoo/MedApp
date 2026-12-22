@@ -15,6 +15,7 @@ from .routers import (
     auth,
     billing,
     checkin,
+    claims,
     consultations,
     documents,
     messages,
@@ -63,7 +64,7 @@ app.add_middleware(
 )
 
 for r in (auth, staff, patients, appointments, checkin, consultations, billing, documents, results, signup,
-          portal, visits, tasks, messages):
+          portal, visits, tasks, messages, claims):
     app.include_router(r.router)
 
 
