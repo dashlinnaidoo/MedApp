@@ -4,6 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import Documents, { CardScan } from "../Documents";
 import Pill from "../Pill";
 import Choice from "../Choice";
+import PrepSteps from "../PrepSteps";
+import { ComingUp, MyWaitlist, aboutType, useVisitTypes } from "../PortalBookings";
+import { JoinWaitlist } from "../WaitingList";
 import {
   API_URL, ApiError, FLAG_TEXT, PRACTICE_ID, TIME_ZONE, api, apiBlob, formatDate, formatTime, formatWhen, rands, rangeText,
   type Appointment, type Invoice, type Patient, type PortalMessage, type PortalResult, type PortalVisit, type Practitioner,
@@ -69,6 +72,8 @@ const MESSAGE_OPENS: Record<string, { tab: "home" | "results"; text: string }> =
   results: { tab: "results", text: "See my results" },
   visit_summary: { tab: "home", text: "See my visit summary" },
   appointment: { tab: "home", text: "See my visits" },
+  prepare: { tab: "home", text: "See my visits" },
+  waitlist: { tab: "home", text: "See my visits" },
 };
 
 function Messages({ token, onOpen }: { token: string; onOpen: (tab: "home" | "results") => void }) {
@@ -100,10 +105,10 @@ function Messages({ token, onOpen }: { token: string; onOpen: (tab: "home" | "re
   );
 }
 
-/** Calendar links in reminders, shown as words instead of a long address. */
+/** Links in messages, shown as words instead of a long address. */
 function WithLinks({ text }: { text: string }) {
   return <>{text.split(/(https?:\/\/\S+)/).map((part, i) => (
-    i % 2 ? <a key={i} href={part}>calendar link</a> : part))}</>;
+    i % 2 ? <a key={i} href={part}>{part.includes("/prepare/") ? "get ready here" : "calendar link"}</a> : part))}</>;
 }
 
 function SignIn({ onToken }: { onToken: (t: string) => void }) {
@@ -197,12 +202,7 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
   }, [token, onExpired]);
   useEffect(() => { load(); }, [load]);
 
-  const [confirming, setConfirming] = useState<string | null>(null);
-  async function cancel(id: string) {
-    setError("");
-    try { await api(`/portal/appointments/${id}/cancel`, { method: "POST" }, token); setConfirming(null); load(); }
-    catch (err) { setError((err as Error).message); }
-  }
+  const [preparing, setPreparing] = useState<string | null>(null);
 
   const today = dayKey(new Date());
   const upcoming = appts.filter((a) => UPCOMING.includes(a.status) && dayKey(new Date(a.starts_at)) >= today);
@@ -223,6 +223,13 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
     try { await api(`/portal/appointments/${id}/check-in`, { method: "POST" }, token); load(); }
     catch (err) { setError((err as Error).message); }
   }
+
+  if (preparing) return (
+    <>
+      <p><button className="secondary small" onClick={() => { setPreparing(null); load(); }}>Back to my visits</button></p>
+      <PrepSteps base={`/portal/appointments/${preparing}/prep`} token={token} onExpired={onExpired} />
+    </>
+  );
 
   return (
     <>
@@ -249,27 +256,8 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
         <div className="card"><p>You have no upcoming visits.</p><button onClick={onBook}>Book a visit</button></div>
       )}
       {error && <p className="alert">{error}</p>}
-      {upcoming.length > 0 && (
-        <section className="card">
-          <h2>Coming up</h2>
-          <table><tbody>
-            {upcoming.map((a) => (
-              <tr key={a.id} className={`stripe s-${a.status}`}>
-                <td>{formatDate(a.starts_at)} at {formatTime(a.starts_at)}</td>
-                <td>{a.patient_name}</td>
-                <td><Pill s={a.status} /></td>
-                <td style={{ textAlign: "right" }}>{(a.status === "booked" || a.status === "confirmed") && (confirming === a.id ? (
-                  <span className="row" style={{ justifyContent: "flex-end", gap: "0.4rem" }}>
-                    <span style={{ flex: "0 0 auto" }}>Cancel this visit?</span>
-                    <button className="small danger" style={{ flex: "0 0 auto" }} onClick={() => cancel(a.id)}>Yes, cancel</button>
-                    <button className="small secondary" style={{ flex: "0 0 auto" }} onClick={() => setConfirming(null)}>No, keep it</button>
-                  </span>
-                ) : <button className="small secondary" onClick={() => setConfirming(a.id)}>Cancel</button>)}</td>
-              </tr>
-            ))}
-          </tbody></table>
-        </section>
-      )}
+      <MyWaitlist token={token} onBooked={load} />
+      {upcoming.length > 0 && <ComingUp visits={upcoming} token={token} onChanged={load} onPrepare={(a) => setPreparing(a.id)} />}
       <section className="card">
         <h2>My account</h2>
         <p style={{ fontSize: "1.4rem", margin: 0 }}><strong>{rands(statement?.balance_cents ?? 0)}</strong></p>
@@ -327,7 +315,11 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
   const [day, setDay] = useState(days[1]);
   const [slots, setSlots] = useState<string[] | null>(null);
   const [closed, setClosed] = useState("");
-  const [visitType, setVisitType] = useState(PATIENT_VISIT_TYPES[0]);
+  const types = useVisitTypes(token, PATIENT_VISIT_TYPES);
+  const [chosen, setVisitType] = useState("");
+  const type = types.find((t) => t.name === chosen) ?? types[0];
+  const visitType = type.name;
+  const [tries, setTries] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const [booked, setBooked] = useState<Appointment | null>(null);
   const [error, setError] = useState("");
@@ -340,15 +332,15 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
 
   useEffect(() => {
     if (!doctorId) return;
-    setSlots(null);
-    api<string[]>(`/portal/availability?practitioner_id=${doctorId}&day=${day}`, {}, token)
-      .then(setSlots).catch(() => setSlots([]));
-    setClosed("");
+    setSlots(null); setPicked(null);
     let current = true;
+    api<string[]>(`/portal/availability?practitioner_id=${doctorId}&day=${day}&visit_type=${encodeURIComponent(visitType)}`, {}, token)
+      .then((r) => { if (current) setSlots(r); }).catch(() => { if (current) setSlots([]); });
+    setClosed("");
     api<{ reason: string | null }>(`/portal/availability/closed?practitioner_id=${doctorId}&day=${day}`, {}, token)
       .then((r) => { if (current) setClosed(r.reason ?? ""); }).catch(() => {});
     return () => { current = false; };
-  }, [token, doctorId, day]);
+  }, [token, doctorId, day, visitType, tries]);
 
   async function book(slot: string) {
     setError("");
@@ -358,7 +350,7 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
           consultation_type: visitType }),
       }, token));
       setPicked(null);
-    } catch (err) { setError((err as Error).message); setPicked(null); }
+    } catch (err) { setError((err as Error).message); setPicked(null); setTries((n) => n + 1); }
   }
 
   const people = me ? [me, ...family] : family;
@@ -391,8 +383,9 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
       </div>
       <h3>What is the visit for?</h3>
       <select aria-label="What is the visit for?" value={visitType} onChange={(e) => setVisitType(e.target.value)}>
-        {PATIENT_VISIT_TYPES.map((t) => <option key={t}>{t}</option>)}
+        {types.map((t) => <option key={t.name}>{t.name}</option>)}
       </select>
+      {aboutType(type) && <p className="muted" style={{ margin: "0.4rem 0 0" }}>{aboutType(type)}</p>}
       <h3>Doctor</h3>
       <div className="chips">
         {doctors.map((d) => (
@@ -421,6 +414,11 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
         </div>
       )}
       {error && <p className="error">{error}</p>}
+      <details style={{ marginTop: "1.25rem" }}>
+        <summary>No time that suits you? Join the waiting list</summary>
+        <p className="muted">We message you when an earlier time opens up. You have 30 minutes to take it.</p>
+        <JoinWaitlist path="/portal/waitlist" token={token} who={{ for_patient_id: forId }} doctors={doctors} doctorId={doctorId} visitType={visitType} />
+      </details>
     </section>
   );
 }

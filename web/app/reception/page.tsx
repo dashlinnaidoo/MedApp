@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useState } from "react";
+import GettingReady from "../GettingReady";
 import InvoiceItems from "../InvoiceItems";
 import Pill from "../Pill";
 import StaffNav from "../StaffNav";
@@ -9,7 +10,7 @@ import VisitTasks from "../VisitTasks";
 import { MoveList, moveLink } from "../WorkCalendar";
 import {
   API_URL, BILL_TO, TIME_ZONE, api, formatTime, getToken, label, rands,
-  type Appointment, type FrontDeskVisit, type Patient, type QueueEntry,
+  type Appointment, type FrontDeskVisit, type QueueEntry,
 } from "@/lib/api";
 import { CANCEL_REASONS } from "@/lib/options";
 import { useStaff } from "@/lib/useStaff";
@@ -35,7 +36,6 @@ export default function ReceptionDashboard() {
   const [visitOpen, setVisitOpen] = useState<string | null>(null);
   const isToday = day === localDay();
   const [visits, setVisits] = useState<FrontDeskVisit[]>([]);
-  const [toVerify, setToVerify] = useState<{ patient: Patient; starts_at: string; has_medical_aid: boolean }[]>([]);
   const [toMove, setToMove] = useState<Appointment[]>([]);
   const [room, setRoom] = useState("");
   const deskRole = me && ["receptionist", "billing_admin", "practice_manager", "system_admin"].includes(me.role);
@@ -50,11 +50,7 @@ export default function ReceptionDashboard() {
       setQueue(q);
       api<Appointment[]>("/appointments/to-move").then(setToMove).catch(() => {});
       if (deskRole) {
-        const [v, tv] = await Promise.all([
-          api<FrontDeskVisit[]>(`/front-desk/visits?day=${day}T10:00:00`),
-          api<{ patient: Patient; starts_at: string; has_medical_aid: boolean }[]>("/patients/to-verify"),
-        ]);
-        setVisits(v); setToVerify(tv);
+        setVisits(await api<FrontDeskVisit[]>(`/front-desk/visits?day=${day}T10:00:00`));
       }
     } catch (err) {
       setError((err as Error).message);
@@ -141,25 +137,7 @@ export default function ReceptionDashboard() {
           </section>
         )}
 
-        {deskRole && toVerify.length > 0 && (
-          <section className="card">
-            <h2>Medical aid to verify</h2>
-            <p className="muted">Patients coming in over the next week. Check the details against their card photo, then press Verify on their page.</p>
-            <table>
-              <thead><tr><th>Appointment</th><th>Patient</th><th>Medical aid</th><th /></tr></thead>
-              <tbody>
-                {toVerify.map((t) => (
-                  <tr key={t.patient.id}>
-                    <td>{new Date(t.starts_at).toLocaleDateString("en-ZA", { weekday: "short", day: "numeric", month: "short", timeZone: TIME_ZONE })} {formatTime(t.starts_at)}</td>
-                    <td>{t.patient.first_name} {t.patient.last_name}</td>
-                    <td>{t.has_medical_aid ? `${t.patient.medical_aid_scheme ?? ""} ${t.patient.medical_aid_number ?? ""}` : <span className="muted">None given (private, or ask the patient)</span>}</td>
-                    <td><Link href={`/patients/${t.patient.id}#medical-aid`}><button className="small">{t.has_medical_aid ? "Check card" : "Open"}</button></Link></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        )}
+        {deskRole && <GettingReady />}
 
         <section className="card">
           <div className="page-head" style={{ marginBottom: 0 }}>

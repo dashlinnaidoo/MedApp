@@ -13,7 +13,6 @@ from ..models import BookingSource, Role, SchemeRule, StaffUser
 from ..readiness import coming_visits, readiness, to_do
 from ..schemas import AppointmentOut
 from ..schemas_before_visit import (
-    ReadinessOut,
     ReadyItemOut,
     SchemeRuleIn,
     SchemeRuleOut,
@@ -29,9 +28,19 @@ Office = Annotated[StaffUser, Depends(require_roles(*FRONT_DESK, Role.billing_ad
 Manager = Annotated[StaffUser, Depends(require_roles(Role.practice_manager))]
 
 
-@router.get("/appointments/{appointment_id}/readiness", response_model=ReadinessOut)
+def _out(appt, ready: bool, items) -> VisitReadinessOut:
+    return VisitReadinessOut(
+        appointment=AppointmentOut.model_validate(appt),
+        ready=ready,
+        items=[ReadyItemOut.model_validate(i) for i in items],
+    )
+
+
+@router.get("/appointments/{appointment_id}/readiness", response_model=VisitReadinessOut)
 def one(appointment_id: str, user: Staff, db: DB):
-    return readiness(db, _appt(db, user.practice_id, appointment_id))
+    appt = _appt(db, user.practice_id, appointment_id)
+    result = readiness(db, appt)
+    return _out(appt, result.ready, result.items)
 
 
 @router.get("/getting-ready", response_model=list[VisitReadinessOut])
@@ -45,13 +54,7 @@ def not_ready(user: Office, db: DB, days: Annotated[int, Query(ge=1, le=14)] = 3
             # They are at the desk already. Only their medical aid still has to be checked.
             items = [i for i in to_do(result) if i.key == "membership"]
         if items and not result.ready:
-            out.append(
-                VisitReadinessOut(
-                    appointment=AppointmentOut.model_validate(appt),
-                    ready=False,
-                    items=[ReadyItemOut.model_validate(i) for i in items],
-                )
-            )
+            out.append(_out(appt, False, items))
     return out
 
 
