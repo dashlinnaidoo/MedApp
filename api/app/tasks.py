@@ -85,6 +85,12 @@ KINDS: dict[str, KindInfo] = {
     ),
     "book_follow_up": KindInfo("Follow-ups to book", "receptionist", "The follow-up visit is booked."),
     "patient_message": KindInfo("Messages to answer", "receptionist", "The patient has an answer."),
+    "medical_message": KindInfo(
+        "Medical messages to answer", "nurse", "The patient has an answer.", clinical=True
+    ),
+    "emergency_message": KindInfo(
+        "Possible emergencies", "receptionist", "Someone has spoken to the patient."
+    ),
     "send_claim": KindInfo(
         "Claims to send", "billing_admin", "The claim is sent and the reference is captured."
     ),
