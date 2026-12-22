@@ -289,3 +289,17 @@ fieldset.pick legend { font-weight: 700; padding: 0; }
 .pick-row label { margin: 0; flex: 1 1 280px; }
 .pick-row .muted { font-weight: 400; }
 .pick-row input[type="number"] { flex: 0 0 140px; width: 140px; }
+/* Getting ready for a visit: numbered steps, the questions in them, and what is still missing. */
+.pill.s-confirmed { background: var(--done-tint); color: var(--done); }
+.step-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.answers { border: 0; margin: 0.85rem 0 0; padding: 0; }
+.answers legend { font-weight: 700; padding: 0; margin-bottom: 0.3rem; }
+.answers label { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; margin: 0 1.25rem 0 0; font-weight: 400; }
+.answers input { width: 20px; height: 20px; min-height: 0; accent-color: var(--primary); }
+.ready-items { list-style: none; margin: 0.6rem 0 0; padding: 0; }
+.ready-items li { padding: 0.3rem 0; }
+.ready-items .pill { min-width: 92px; text-align: center; margin-right: 0.35rem; }
+button.urgent { border-color: var(--waiting); color: var(--waiting); }
+@media (min-width: 1000px) { .ready-items { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2rem; } }
+.costs { margin-top: 0.5rem; }
+.costs li { display: flex; justify-content: space-between; gap: 1rem; }

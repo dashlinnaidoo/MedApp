@@ -18,9 +18,11 @@ Phase 2 adds.
 
 ## A visit, step by step
 
-1. **Before the visit.** The patient's medical aid card photo (scanned when they sign up or update their details)
-   appears in reception's **Medical aid to verify** list. Reception checks the details against the photo and presses
-   Verify. Changing any medical aid detail later clears the check.
+1. **Before the visit.** The patient gets ready in the app, on the website, or from the link in the booking message
+   (it asks for the date of birth): details, medical aid card, the practice's forms, privacy consent and the cost.
+   Reception's **Getting ready for visits** lists what is still missing for the next three days, and can send the
+   link again or do the steps together. Reception checks the medical aid against the card photo and presses Verify.
+   Changing any medical aid detail later clears the check.
 2. **Reminders.** The patient gets a reminder a week before and a day before, each with an "add to calendar" link
    (the calendar file also sets its own alerts a day and two hours before). Reminders go out by themselves
    while the API is running; nothing needs to be scheduled.
@@ -55,6 +57,8 @@ Phase 2 adds.
 - Book from doctors' open slots, phone bookings, walk-ins, no-shows
 - South African public holidays, doctors' days off and practice closures can't be booked; patients already
   booked at those times are listed under **Bookings to move**
+- Each kind of visit has its own length and price. Times doctors keep for urgent visits show only to staff
+- A waiting list: a time that opens up is offered to one patient at a time, who has 30 minutes to take it
 - Register patients (with duplicate warnings and POPIA consent) and their dependants
 - Waiting-room kiosk: patients check in with their booking code or ID number
 
@@ -106,6 +110,7 @@ Phase 2 adds.
 **Practice manager**
 - Practice details (address, practice number, VAT number) and each clinician's HPCSA or SANC number
   and qualification, which print on prescriptions and medical certificates as South African law requires
+- Kinds of visit, the forms patients fill in beforehand, and the documents each medical aid asks for
 - Add and deactivate staff, set roles and any doctor's calendar, and close the whole practice for a day
 - Authenticator-app MFA for any staff member
 
@@ -181,7 +186,8 @@ blue with a clinician, green seen, red alerts. The phone app (`mobile/src/ui.tsx
 (`web/app/globals.css`) share the same palette.
 
 ### Timed jobs
-Reminders, overdue tasks and the task check run by themselves every 15 minutes inside the API. With several
+Reminders, overdue tasks, the task check and the visits to get ready run by themselves every 15 minutes inside the
+API, and the waiting list every minute. With several
 servers, each job runs on one of them. The last run and any error are in the `job_runs` table. Set
 `RUN_JOBS=false` to turn this off. To run one straight away:
 ```powershell

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import StaffNav from "../StaffNav";
+import UrgentTimes from "../UrgentTimes";
 import WorkCalendar from "../WorkCalendar";
 import { api, type Practitioner } from "@/lib/api";
 import { useStaff } from "@/lib/useStaff";
@@ -25,9 +26,10 @@ export default function CalendarPage() {
       <main style={{ maxWidth: 860 }}>
         <h1>{other ? `Calendar${staff ? `: ${staff.full_name}` : ""}` : "My calendar"}</h1>
         {other && <p><Link href="/staff">Back to practice and staff</Link></p>}
-        {me && asked !== undefined && (!other || staff) && (
+        {me && asked !== undefined && (!other || staff) && (<>
           <WorkCalendar staffId={asked ?? me.id} name={other ? staff!.full_name : undefined} />
-        )}
+          <UrgentTimes staffId={asked ?? me.id} />
+        </>)}
       </main>
     </>
   );

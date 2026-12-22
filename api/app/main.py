@@ -14,6 +14,7 @@ from .routers import (
     appointments,
     auth,
     billing,
+    booking_setup,
     checkin,
     claims,
     consultations,
@@ -21,11 +22,14 @@ from .routers import (
     messages,
     patients,
     portal,
+    prepare,
+    readiness,
     results,
     signup,
     staff,
     tasks,
     visits,
+    waitlist,
 )
 
 # localhost and private network addresses (home and office Wi-Fi), any port.
@@ -64,7 +68,7 @@ app.add_middleware(
 )
 
 for r in (auth, staff, patients, appointments, checkin, consultations, billing, documents, results, signup,
-          portal, visits, tasks, messages, claims):
+          portal, visits, tasks, messages, claims, booking_setup, waitlist, prepare, readiness):
     app.include_router(r.router)
 
 
@@ -82,7 +86,7 @@ async def queue_socket(ws: WebSocket, token: str):
     except jwt.PyJWTError:
         await ws.close(code=4401)
         return
-    if payload.get("scope") == "patient":
+    if payload.get("scope"):  # patients, and links to get ready for a visit
         await ws.close(code=4403)
         return
     practice_id = payload["practice_id"]

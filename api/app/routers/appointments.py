@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit
+from .. import audit, prepare, visit_types, waitlist
 from ..activity import visit_activity
 from ..calendar import calendar_url
 from ..db import get_db
@@ -20,7 +20,15 @@ from ..models import (
 )
 from ..notifications import notify_patient
 from ..realtime import hub
-from ..scheduling import away_reason, bookings_to_move, closed_reason, local_day, other_visit, slot_length
+from ..scheduling import (
+    away_reason,
+    bookings_to_move,
+    closed_reason,
+    is_open,
+    local_day,
+    other_visit,
+    slot_length,
+)
 from ..schemas import ActivityOut, AppointmentIn, AppointmentOut, CallIn, QueueEntry, StatusIn
 from ..security import CLINICAL, FRONT_DESK, require_roles
 from ..services import (
@@ -30,6 +38,7 @@ from ..services import (
     estimate_wait,
     local_when,
     new_reference,
+    reserve_calendar,
     reserve_patient,
     waiting_queue,
 )
@@ -42,12 +51,17 @@ Clinician = Annotated[StaffUser, Depends(require_roles(*CLINICAL))]
 DB = Annotated[Session, Depends(get_db)]
 
 
-def booking_message(appt: Appointment) -> str:
+# Patients who weren't at the desk when they booked get a link to do their paperwork at home.
+SEND_LINK = (BookingSource.patient_app, BookingSource.patient_web, BookingSource.phone_call)
+
+
+def booking_message(appt: Appointment, prep_link: str = "") -> str:
     when = local_when(appt.starts_at)
     return (
         f"Your appointment is booked for {when}. Ref {appt.reference}. "
         "Show this code or your ID at reception to check in. "
         f"Add it to your calendar: {calendar_url(appt.id)}"
+        + (f" Get ready before you come: {prep_link}" if prep_link else "")
     )
 
 
@@ -77,7 +91,10 @@ def create_appointment(db: Session, practice_id: str, patient: Patient, *,
     db.add(appt)
     db.flush()
     if appt.source != BookingSource.walk_in:
-        notify_patient(db, patient, "Appointment booked", booking_message(appt),
+        kept = replaces is not None and prepare.carry_over(db, replaces, appt)
+        send_link = appt.source in SEND_LINK and not kept and prepare.can_get_link(db, patient)
+        link = prepare.new_link(db, appt) if send_link else ""
+        notify_patient(db, patient, "Appointment booked", booking_message(appt, link),
                        {"type": "appointment", "appointment_id": appt.id})
     return appt
 
@@ -96,9 +113,17 @@ def book(body: AppointmentIn, user: Staff, db: DB):
     closed = check(db, user.practice_id, body.practitioner_id, local_day(body.starts_at))
     if closed:
         raise HTTPException(409, f"{closed} Please choose another day or doctor.")
-    fields = body.model_dump(exclude={"patient_id", "replaces_id"})
+    fields = body.model_dump(exclude={"patient_id", "replaces_id", "only_if_open"})
     if "duration_minutes" not in body.model_fields_set:
-        fields["duration_minutes"] = slot_length(db, user.practice_id, body.practitioner_id, body.starts_at)
+        fields["duration_minutes"] = (
+            visit_types.minutes_for(db, user.practice_id, body.consultation_type)
+            or slot_length(db, user.practice_id, body.practitioner_id, body.starts_at))
+    if body.practitioner_id and body.source != BookingSource.walk_in:
+        reserve_calendar(db, body.practitioner_id)
+        if body.only_if_open and not is_open(db, user.practice_id, body.practitioner_id, body.starts_at,
+                                             fields["duration_minutes"], include_urgent=True,
+                                             ignore_id=body.replaces_id):
+            raise HTTPException(409, "That time has just been taken. Please pick another.")
     replaces = None
     if body.replaces_id:
         replaces = _appt(db, user.practice_id, body.replaces_id)
@@ -111,6 +136,8 @@ def book(body: AppointmentIn, user: Staff, db: DB):
                                                     "reason": "Rescheduled", "moved_to": appt.id})
         replaces.status = AppointmentStatus.cancelled
         close_for_visit(db, replaces, "The booking was moved", user.id)
+        if replaces.practitioner_id:
+            waitlist.offer_slot(db, replaces.practitioner_id, replaces.starts_at, replaces.duration_minutes)
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="create",
                  entity="appointment", entity_id=appt.id)
     db.commit()
@@ -177,6 +204,8 @@ def set_status(appointment_id: str, body: StatusIn, user: Staff, db: DB):
                        {"type": "appointment", "appointment_id": appt.id})
     if body.status == AppointmentStatus.cancelled:
         close_for_visit(db, appt, "The booking was cancelled", user.id)
+        if appt.practitioner_id and old in (AppointmentStatus.booked, AppointmentStatus.confirmed):
+            waitlist.offer_slot(db, appt.practitioner_id, appt.starts_at, appt.duration_minutes)
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="status",
                  entity="appointment", entity_id=appt.id,
                  detail={"from": old.value, "to": body.status.value,

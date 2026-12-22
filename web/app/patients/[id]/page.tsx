@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import Documents, { CardScan } from "../../Documents";
 import BenefitChecks from "../../BenefitChecks";
 import Choice from "../../Choice";
+import FormAnswers from "../../FormAnswers";
 import Results from "../../Results";
 import StaffNav from "../../StaffNav";
 import {
@@ -178,6 +179,7 @@ export default function PatientProfile() {
         </section>
 
         {isClinician && me && <Results patient={p} role={me.role} />}
+        {isClinician && <FormAnswers patientId={p.id} />}
 
         <Documents key={docsVersion} staff paths={{
           list: `/patients/${p.id}/documents`, upload: `/patients/${p.id}/documents`,

@@ -23,8 +23,8 @@ Staff = Annotated[StaffUser, Depends(require_roles(*FRONT_DESK))]
 
 
 def _on_paper(body: str) -> str:
-    """A calendar link is no use on paper."""
-    return re.sub(r"(Add it to your calendar|Calendar): \S+ ?", "", body).strip()
+    """Links are no use on paper."""
+    return re.sub(r"(Add it to your calendar|Calendar|Get ready before you come): \S+ ?", "", body).strip()
 
 
 @router.get("/to-print", response_model=list[PrintMessageOut])

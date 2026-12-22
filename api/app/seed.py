@@ -11,7 +11,7 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from . import audit, results_catalogue
+from . import audit, readiness, results_catalogue, seed_before_visit
 from .billing import draft_from_consultation
 from .config import get_settings
 from .db import Base, SessionLocal, engine, prepare_sqlite
@@ -161,7 +161,7 @@ def run(reset: bool = False) -> None:
                      address="12 Kerk Street, Pretoria")
 
     # Reception has checked these medical aids against the card. Joseph's still
-    # needs checking, so he shows in "Medical aid to verify" on the reception screen.
+    # needs checking, so his visit shows in "Getting ready for visits" on the reception screen.
     for p in (sarah, lily, maria):
         p.medical_aid_verified_at = datetime.now(timezone.utc)
         p.medical_aid_verified_by = "Thandi Mokoena"
@@ -310,6 +310,8 @@ def run(reset: bool = False) -> None:
     visit(nomsa, dr2, _local(today - timedelta(days=3), 11), AppointmentStatus.no_show)
     visit(sarah, dr1, _local(today + timedelta(days=7), 14), AppointmentStatus.booked, src=BookingSource.patient_app)
 
+    seed_before_visit.add(db, pid, dr1, thabo, pieter, today)
+
     # Dr Dlamini takes a day off when Nomsa is already booked, so her booking must move.
     off = next(d for d in (today + timedelta(days=n) for n in range(3, 8)) if d.weekday() < 5)
     visit(nomsa, dr2, _local(off, 10), AppointmentStatus.booked, src=BookingSource.patient_app)
@@ -337,6 +339,7 @@ def run(reset: bool = False) -> None:
                 consult=consult, approve=approve, today=today)
     db.commit()
     sweep_tasks(db)
+    readiness.run(db)
 
     for p, title, body, kind, ago in (
         (sarah, "Appointment booked", f"Your appointment is booked for {today + timedelta(days=7):%a %d %b} at 14:00.", "appointment", 4),

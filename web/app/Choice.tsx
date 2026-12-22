@@ -34,7 +34,7 @@ export default function Choice({
         {other && <option value="__other">Other…</option>}
       </select>
       {showText && (
-        <input style={{ marginTop: "0.4rem" }} aria-label={`${ariaLabel ?? "Other"}: type it`} autoFocus
+        <input style={{ marginTop: "0.4rem" }} aria-label={`${ariaLabel ?? "Other"}: type it`} autoFocus={!value}
           placeholder="Type it" value={value} required={required} onChange={(e) => onChange(e.target.value)} />
       )}
     </>

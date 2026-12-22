@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import StaffNav from "../StaffNav";
+import BookingSetup from "./BookingSetup";
 import { DaysOff } from "../WorkCalendar";
 import { api, label, type DayOff, type Practice, type Role } from "@/lib/api";
 import { useStaff } from "@/lib/useStaff";
@@ -156,6 +157,8 @@ export default function StaffAdmin() {
 
         <DaysOff title="Days the practice is closed" rows={closed} run={runClosed}
           help="For days when no doctor can be booked, such as an election day or a year-end closure. Public holidays are closed already." />
+
+        {me && <BookingSetup />}
 
         <form className="card" onSubmit={add}>
           <h2>Add a staff member</h2>
