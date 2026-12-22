@@ -15,7 +15,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import case, or_, select, true, update
+from sqlalchemy import and_, case, or_, select, true, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
@@ -413,12 +413,16 @@ def escalate_overdue(db: Session, now: datetime | None = None) -> int:
 # --- tasks that open themselves ---------------------------------------------
 
 SWEPT = ("move_booking", "verify_aid")
+# This long before a visit, one "prepare_visit" task (see readiness.py) lists everything that
+# is missing, including the medical aid. Until then an unchecked medical aid has its own task.
+READY_WITHIN = timedelta(days=3)
 
 
 def close_for_visit(db: Session, appt: Appointment, outcome: str, actor: str) -> None:
     """The booking was moved or cancelled, so nothing is left to do about it."""
     for kind in SWEPT:
         close_tasks(db, appt.practice_id, f"{kind}:{appt.id}", outcome=outcome, actor=actor)
+    close_tasks(db, appt.practice_id, f"visit_ready:{appt.id}", outcome=outcome, actor=actor)
 
 
 def close_verify_aid(db: Session, patient: Patient, actor: str) -> None:
@@ -435,7 +439,13 @@ def _visits_to_verify(db: Session, practice_id: str, now: datetime) -> list[Appo
             .join(Patient)
             .where(
                 Appointment.practice_id == practice_id,
-                Appointment.starts_at >= now - timedelta(hours=12),
+                or_(
+                    Appointment.starts_at > now + READY_WITHIN,
+                    and_(
+                        Appointment.source == BookingSource.walk_in,
+                        Appointment.starts_at >= now - timedelta(hours=12),
+                    ),
+                ),
                 Appointment.starts_at <= now + timedelta(days=7),
                 Appointment.status.in_((*UPCOMING, *WAITING, AppointmentStatus.with_doctor)),
                 Patient.medical_aid_verified_at.is_(None),

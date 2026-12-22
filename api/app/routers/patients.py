@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from .. import audit
+from .. import audit, readiness
 from ..db import get_db
 from ..models import Appointment, AppointmentStatus, Patient, Role, StaffUser
 from ..phone import normalise_za_mobile
@@ -153,6 +153,7 @@ def verify_medical_aid(patient_id: str, body: MedicalAidVerifyIn, user: Verifier
     p.medical_aid_verified_by = user.full_name if body.verified else None
     if body.verified:
         close_verify_aid(db, p, user.id)
+        readiness.refresh_patient(db, p, user.id)
     audit.record(db, practice_id=user.practice_id, actor=user.id,
                  action="verify_medical_aid" if body.verified else "unverify_medical_aid",
                  entity="patient", entity_id=p.id)

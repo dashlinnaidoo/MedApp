@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
-from .schemas import ORM, FormError, PersonChecks, _practice_time
+from .schemas import ORM, AppointmentOut, FormError, PersonChecks, _practice_time
 
 
 def _trim(v):
@@ -307,3 +307,44 @@ class PrepOut(BaseModel):
 
 class LinkSentOut(BaseModel):
     url: str
+
+
+# --- is the visit ready? -----------------------------------------------------------
+class ReadyItemOut(ORM):
+    key: str
+    label: str
+    state: str
+    detail: str
+    fix_link: str
+
+
+class ReadinessOut(ORM):
+    ready: bool
+    items: list[ReadyItemOut]
+
+
+class VisitReadinessOut(ReadinessOut):
+    appointment: AppointmentOut
+
+
+class SchemeRuleIn(BaseModel):
+    scheme: str = Field(min_length=1, max_length=100)
+    # "medical_aid_card", "prescription", "sick_note", or words in the title of a scan.
+    required_documents: list[str] = Field(default=[], max_length=20)
+    how_to_claim: str = Field(default="", max_length=5000)
+    authorisation_note: str = Field(default="", max_length=5000)
+
+    _scheme = field_validator("scheme", mode="before")(classmethod(lambda cls, v: _trim(v)))
+
+    @field_validator("required_documents")
+    @classmethod
+    def _tidy(cls, v: list[str]):
+        return list(dict.fromkeys(d.strip()[:100] for d in v if d.strip()))
+
+
+class SchemeRuleOut(ORM):
+    id: str
+    scheme: str
+    required_documents: list[str]
+    how_to_claim: str
+    authorisation_note: str

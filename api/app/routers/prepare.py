@@ -19,7 +19,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit, prepare
+from .. import audit, prepare, readiness
 from .. import documents as docs
 from ..config import get_settings
 from ..db import get_db
@@ -161,7 +161,9 @@ def _view(db: Session, appt: Appointment) -> PrepOut:
     )
 
 
-def _done(db: Session, appt: Appointment) -> PrepOut:
+def _done(db: Session, visit: Visit) -> PrepOut:
+    appt = visit.appt
+    readiness.refresh(db, appt, visit.actor)
     db.commit()
     hub.notify(appt.practice_id, {"type": "appointment.changed", "id": appt.id})
     out = _view(db, appt)
@@ -186,7 +188,7 @@ def _add_steps(base: str, who: Callable, *, on_paper: bool = False) -> None:
     @router.post(f"{base}/details", response_model=PrepOut)
     def details(body: PrepDetailsIn, visit: Now, db: DB):
         prepare.confirm_details(db, visit.appt, body.model_dump(exclude_unset=True), visit.actor)
-        return _done(db, visit.appt)
+        return _done(db, visit)
 
     @router.post(f"{base}/medical-aid-card", response_model=CardScanOut, status_code=201)
     def card(body: CardScanIn, visit: Now, db: DB):
@@ -219,24 +221,24 @@ def _add_steps(base: str, who: Callable, *, on_paper: bool = False) -> None:
         def paper_form(form_id: str, visit: Now, db: DB):
             """The patient filled it in on paper. The front desk doesn't type health answers."""
             prepare.answer_form(db, visit.appt, form_id, visit.actor, None, visit.name)
-            return _done(db, visit.appt)
+            return _done(db, visit)
 
     else:
 
         @router.post(f"{base}/forms/{{form_id}}", response_model=PrepOut)
         def form(form_id: str, body: FormAnswersIn, visit: Now, db: DB):
             prepare.answer_form(db, visit.appt, form_id, visit.actor, body.answers, body.signed_name)
-            return _done(db, visit.appt)
+            return _done(db, visit)
 
     @router.post(f"{base}/consent", response_model=PrepOut)
     def consent(body: SignIn, visit: Now, db: DB):
         prepare.give_consent(db, visit.appt, body.signed_name, visit.actor)
-        return _done(db, visit.appt)
+        return _done(db, visit)
 
     @router.post(f"{base}/cost", response_model=PrepOut)
     def cost(body: CostIn, visit: Now, db: DB):
         prepare.accept_cost(db, visit.appt, body.fee_cents, visit.actor)
-        return _done(db, visit.appt)
+        return _done(db, visit)
 
 
 _add_steps("/portal/appointments/{appointment_id}/prep", _signed_in)
