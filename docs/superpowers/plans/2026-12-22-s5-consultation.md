@@ -6,7 +6,7 @@
 **Architecture:** Stage times are stamped in one function; blockers combine readiness (section 4), tasks (2) and claims data (3).
 **Tech Stack:** FastAPI, SQLAlchemy, Alembic, Next.js, Expo (existing)
 **Spec:** docs/superpowers/specs/2026-12-22-first-release-design.md (its global constraints apply in full)
-**Migration revision reserved:** 0013 (only if a column is missing)
+**Migration revision reserved:** 0011 (only if a column is missing)
 
 ## Review Focus
 - The same consultation open on two devices with autosave: the older one must not overwrite the newer.
