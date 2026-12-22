@@ -19,6 +19,9 @@ const FILTERS: [Filter, string][] = [["mine", "Mine"], ["all", "All"], ["overdue
 const PATHS: Record<Filter, string> = { mine: "/tasks?mine=true", all: "/tasks", overdue: "/tasks", finished: "/tasks?status=finished" };
 const ROLES: Role[] = ["receptionist", "nurse", "doctor", "billing_admin", "practice_manager"];
 
+const TEAM: Record<Role, string> = { receptionist: "reception", nurse: "the nurses", doctor: "the doctors", billing_admin: "billing",
+  practice_manager: "the practice manager", system_admin: "the system admin" };
+
 type ToPrint = { id: string; patient_name: string; title: string; body: string; created_at: string };
 
 const closed = (t: Task) => t.status === "done" || t.status === "cancelled";
@@ -39,7 +42,7 @@ export default function TasksPage() {
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
-  const frontDesk = !!me && FRONT_DESK.includes(me.role);
+  const frontDesk = !!me && ["receptionist", "practice_manager", "system_admin"].includes(me.role);
 
   // A link from a visit opens that task straight away.
   useEffect(() => {
@@ -118,7 +121,7 @@ function TaskRow({ t, me, people, open, onToggle, onChanged }: {
           <strong>{t.title}</strong>
           <div className="muted">
             {closed(t) ? `${t.status === "done" ? "Done" : "Not needed"}${t.completed_at ? `, ${formatWhen(t.completed_at)}` : ""}${t.outcome ? `: ${t.outcome}` : ""}`
-              : <>{t.assigned_to_name ? `With ${t.assigned_to_name}` : `For ${nice(t.assigned_role).toLowerCase()}`}
+              : <>{t.assigned_to_name ? `With ${t.assigned_to_name}` : `For ${TEAM[t.assigned_role]}`}
                 {t.status === "in_progress" && ", started"}{t.due_at && `. Due ${formatWhen(t.due_at)}`}</>}
           </div>
           {!closed(t) && (

@@ -6,7 +6,7 @@ MediFlow has three parts that all talk to one API:
  Patient phone app (iOS/Android)  ─┐
  Patient web portal (any browser) ─┤
  Practice web app (reception,     ─┼──►  API (FastAPI)  ──►  PostgreSQL
-   doctors, nurses, billing)       │         │                Redis (jobs, live queue)
+   doctors, nurses, billing)       │         │                (timed jobs run inside the API)
  Waiting-room kiosk (tablet)      ─┘         └──►  SMS / WhatsApp / email / claims switch
 ```
 

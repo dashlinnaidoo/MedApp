@@ -42,8 +42,9 @@ These need contracts and API keys from third parties, so they are stubbed and re
 - **Real SMS / WhatsApp sending**: `api/app/notifications.py` prints messages in development.
   Connect an SMS provider (e.g. Clickatell or BulkSMS) and WhatsApp Business there.
 - **Push notifications**: run `eas init` in `mobile/` (adds the project id), and set up push
-  credentials (Firebase for Android, an APNs key for iOS) with `eas credentials`. The API already
-  sends sign-in codes by push to phones that signed in before.
+  credentials (Firebase for Android, an APNs key for iOS) with `eas credentials`. The API sends
+  patients' messages and sign-in codes, and staff's urgent and overdue tasks, by push to phones that signed in
+  before (`PUSH_PROVIDER=expo`).
 - **Online card payments**: payment gateway (e.g. PayFast, Yoco or Peach Payments).
 - **Full ICD-10 list**: the app ships with common GP codes. Load the full SA ICD-10 Master
   Industry Table with `app.icd10.load_csv`.

@@ -1,6 +1,7 @@
 """Messages reception still has to print, for patients without a phone or whose
 messages couldn't be sent to one."""
 
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
@@ -19,6 +20,11 @@ from ..security import FRONT_DESK, require_roles
 router = APIRouter(prefix="/messages", tags=["messages"])
 DB = Annotated[Session, Depends(get_db)]
 Staff = Annotated[StaffUser, Depends(require_roles(*FRONT_DESK))]
+
+
+def _on_paper(body: str) -> str:
+    """A calendar link is no use on paper."""
+    return re.sub(r"(Add it to your calendar|Calendar): \S+ ?", "", body).strip()
 
 
 @router.get("/to-print", response_model=list[PrintMessageOut])
@@ -42,7 +48,7 @@ def to_print(user: Staff, db: DB):
             patient_id=p.id,
             patient_name=f"{p.first_name} {p.last_name}",
             title=m.title,
-            body=m.body,
+            body=_on_paper(m.body),
             created_at=m.created_at,
         )
         for m, p in rows

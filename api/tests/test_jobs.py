@@ -177,3 +177,32 @@ def test_the_thread_starts_and_stops(own_db, monkeypatch):
 def test_the_sweep_with_no_practices(own_db):
     with own_db() as db:
         assert jobs.JOBS["sweep_tasks"].fn(db, NOW) == 0
+
+
+def test_two_servers_open_the_same_task_once(own_db):
+    from app.models import Practice
+    from app.tasks import close_tasks, open_task
+
+    with own_db() as db:
+        practice = Practice(name="P")
+        db.add(practice)
+        db.commit()
+        pid = practice.id
+    start, ids, closed = threading.Barrier(4), [], []
+
+    def server():
+        with own_db() as db:
+            start.wait()
+            ids.append(open_task(db, pid, "general", "Call", role="receptionist", dedupe_key="k").id)
+            db.commit()
+            start.wait()
+            closed.append(close_tasks(db, pid, "k", outcome="Called"))
+            db.commit()
+
+    threads = [threading.Thread(target=server) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert len(ids) == 4 and len(set(ids)) == 1
+    assert sorted(closed) == [0, 0, 0, 1]

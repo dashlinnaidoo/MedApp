@@ -162,8 +162,10 @@ def _insert_new(db: Session, values: dict) -> bool:
             index_elements=[Task.practice_id, Task.dedupe_key],
             index_where=index.dialect_options["sqlite"]["where"],
         )
+        .returning(Task.id)
     )
-    return db.execute(stmt).rowcount == 1
+    # The row count of an insert isn't reliable on PostgreSQL; the returned id is.
+    return db.scalar(stmt) is not None
 
 
 def open_task(
@@ -215,7 +217,7 @@ def open_task(
         "completion_criteria": completion or info.completion,
     }
     db.flush()  # the session doesn't flush by itself, and the lookup must see everything so far
-    while True:
+    for _ in range(5):  # the other request's task may be closed before we can read it
         task = _open_with_key(db, practice_id, dedupe_key) if dedupe_key else None
         if task is not None:
             return _bring_up_to_date(db, task, fresh, assigned_to_id, priority, created_by)
@@ -237,6 +239,8 @@ def open_task(
             },
         ):
             break
+    else:
+        raise RuntimeError(f"Could not open the task {dedupe_key!r}")
     task = db.get(Task, new_id)
     _happened(db, task, "opened", created_by)
     if priority == "urgent":
@@ -316,8 +320,13 @@ def visible_to(user: StaffUser):
         return true()
     if user.role == Role.practice_manager:
         return Task.kind.not_in(CLINICAL_KINDS)
+    # Work that was raised with the manager can still be done by the role that usually does it.
+    usual = [k for k, v in KINDS.items() if v.role == user.role.value and k not in ("general", "clinical")]
     own = or_(
-        Task.assigned_role == user.role.value, Task.assigned_to_id == user.id, Task.created_by == user.id
+        Task.assigned_role == user.role.value,
+        Task.assigned_to_id == user.id,
+        Task.created_by == user.id,
+        Task.escalated_at.is_not(None) & Task.kind.in_(usual),
     )
     return own if user.role.value in CLINICAL_ROLES else own & Task.kind.not_in(CLINICAL_KINDS)
 

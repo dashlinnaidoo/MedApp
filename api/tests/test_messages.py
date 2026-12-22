@@ -239,6 +239,7 @@ def test_reception_prints_what_could_not_be_sent(client, db_session, practice, r
     client.post("/appointments", json={"patient_id": pid, "starts_at": soon()}, headers=reception)
     todo = client.get("/messages/to-print", headers=reception).json()
     assert [m["patient_name"] for m in todo] == ["Pieter Smit"] and "booked" in todo[0]["body"]
+    assert "http" not in todo[0]["body"]  # a link is no use on paper
     other = make_practice(db_session, "B")
     make_staff(db_session, other, "rec@b.test")
     b = login(client, "rec@b.test")

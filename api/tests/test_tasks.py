@@ -177,7 +177,8 @@ def test_working_through_a_task(client, db_session, practice):
         and detail["events"][3]["note"] == "Moved to Friday"
     )
     assert titles(client, h["desk"]) == [] and titles(client, h["desk"], status="done") == [t.title]
-    assert titles(client, h["desk"], status="finished") == titles(client, h["desk"], status="all") == [t.title]
+    for status in ("finished", "all"):
+        assert titles(client, h["desk"], status=status) == [t.title]
     audited = {a.action for a in db_session.query(AuditLog).filter_by(entity="task", entity_id=t.id)}
     assert {"task_opened", "task_started", "task_done"} <= audited
 
@@ -240,6 +241,8 @@ def test_overdue_tasks_go_up_one_step_once(client, db_session, practice):
     move(db_session, practice, due_at=now - timedelta(hours=1))
     assert (late.priority, late.assigned_role) == ("high", "practice_manager")
     assert titles(client, h["mgr"], mine=True) == [late.title]
+    # Reception can still move the booking, so they can still see it.
+    assert titles(client, h["desk"]).count(late.title) == 2 and len(titles(client, h["desk"], mine=True)) == 1
     assert db_session.query(TaskEvent).filter_by(task_id=late.id, action="escalated").count() == 1
 
 

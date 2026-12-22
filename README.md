@@ -22,8 +22,8 @@ Phase 2 adds.
    appears in reception's **Medical aid to verify** list. Reception checks the details against the photo and presses
    Verify. Changing any medical aid detail later clears the check.
 2. **Reminders.** The patient gets a reminder a week before and a day before, each with an "add to calendar" link
-   (the calendar file also sets its own alerts a day and two hours before). Run `python -m app.jobs reminders`
-   every 15 minutes, e.g. from Windows Task Scheduler.
+   (the calendar file also sets its own alerts a day and two hours before). Reminders go out by themselves
+   while the API is running; nothing needs to be scheduled.
 3. **Arriving.** The patient presses **I'm here** in the app or patient website, or checks in at reception or the kiosk.
 4. **The nurse.** On the waiting room list, the nurse presses **Call in**. The patient's phone shows "It's your turn,
    please go to Room 2". The nurse records vitals and presses **Vitals done: send to the doctor**. The patient
@@ -39,6 +39,15 @@ Phase 2 adds.
    marks the claim as submitted for tracking on the Billing page.
 
 ## What it does
+
+**Tasks** (practice web app, and the phone app for doctors and nurses)
+- One list of what needs doing, grouped by the kind of work: results to review, bookings to move, medical
+  aids to verify, and tasks people add. Each person sees their role's work; clinical tasks show only to
+  doctors and nurses
+- Most tasks open and close by themselves with the work. Overdue ones move up and go to the practice manager
+  (clinical ones to the doctors), with a notification on their phones
+- **Tasks and history** on the day sheet shows what is still to do for a visit and who did what
+- **Messages to print** lists messages for patients who have no phone
 
 **Reception**
 - Today's list and live waiting room, updating on every screen as patients move through
@@ -108,6 +117,7 @@ Phase 2 adds.
 - Book from real open times, cancel, and book for children or elderly family
 - See their account balance
 - Scan their medical aid card, scripts and sick notes, and share a sick note with an employer
+- **Messages** keeps everything the practice sent, even when the notification was missed
 - Messages go by app, SMS, WhatsApp, email, a caregiver's phone, or a printed card for
   patients with no phone
 
@@ -168,11 +178,14 @@ actions and the patient's check-in code ticket. Status colours carry meaning onl
 blue with a clinician, green seen, red alerts. The phone app (`mobile/src/ui.tsx`) and the web app
 (`web/app/globals.css`) share the same palette.
 
-### Send appointment reminders
+### Timed jobs
+Reminders, overdue tasks and the task check run by themselves every 15 minutes inside the API. With several
+servers, each job runs on one of them. The last run and any error are in the `job_runs` table. Set
+`RUN_JOBS=false` to turn this off. To run one straight away:
 ```powershell
-cd api; .venv\Scripts\activate; python -m app.jobs reminders
+cd api; .venv\Scripts\activate; python -m app.jobs reminders     # or: all
 ```
-In production, run this every 15 minutes with a scheduler.
+If you scheduled this command yourself before, you can delete that schedule.
 
 ## Using PostgreSQL
 ```powershell
@@ -187,7 +200,7 @@ Schema changes are made with Alembic: change `app/models.py`, then
 
 ## Tests
 ```powershell
-cd api; pytest                  # 101 tests: roles, data separation, consultations, billing, booking, days off, reminders, documents, full visit walkthroughs
+cd api; pytest                  # roles, data separation, tasks, messages, timed jobs, consultations, billing, booking, days off, reminders, documents, full visit walkthroughs
 cd web; npm run build
 cd mobile; npm run typecheck
 ```

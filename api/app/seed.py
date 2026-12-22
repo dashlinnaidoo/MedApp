@@ -330,7 +330,7 @@ def run(reset: bool = False) -> None:
     open_task(db, pid, "general", "Phone Pieter Smit about parking for his wheelchair", role="receptionist",
               patient_id=pieter.id, due_at=now + timedelta(hours=1), created_by=users["reception@demo.test"].id)
     open_task(db, pid, "collect_payment", "Arrange payment with Thabo Nkosi", role="billing_admin", priority="high",
-              detail="He paid part of his last account in cash.", patient_id=thabo.id, due_at=now - timedelta(hours=3),
+              detail="He paid part of his last account in cash.", patient_id=thabo.id, due_at=now + timedelta(days=1),
               link="/billing", created_by=users["manager@demo.test"].id)
     db.commit()
     sweep_tasks(db)
