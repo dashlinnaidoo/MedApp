@@ -5,6 +5,7 @@ import { Button, Header, STATUS, StatusPill, c, s } from "../ui";
 import Consultation from "./Consultation";
 import DoctorPatient from "./DoctorPatient";
 import MyCalendar from "./MyCalendar";
+import Tasks from "./Tasks";
 
 type QueueEntry = { appointment: Appointment; patient_name: string; estimated_wait_minutes: number | null };
 type Open = { kind: "patient" | "consult"; appt: Appointment } | null;
@@ -19,6 +20,9 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
   const [calendar, setCalendar] = useState(false);
   const [toMove, setToMove] = useState(0);
   const [callError, setCallError] = useState("");
+  const [tasksOpen, setTasksOpen] = useState(false);
+  const [toDo, setToDo] = useState(0);
+  const [changed, setChanged] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -33,6 +37,7 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
       setAppts(a); setQueue(q);
       if (m.role === "doctor") api<Appointment[]>("/appointments/to-move", {}, token).then((r) => setToMove(r.length)).catch(() => {});
       if (CLINICAL.includes(m.role)) {
+        api<{ mine: number }>("/tasks/summary", {}, token).then((r) => setToDo(r.mine)).catch(() => {});
         api<StaffResult[]>("/results/unreviewed", {}, token).then(setToReview).catch(() => {});
       }
     } catch (e) {
@@ -45,7 +50,7 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
     load();
     // Live waiting-room updates, same as the reception screen.
     const ws = new WebSocket(`${API_URL.replace(/^http/, "ws")}/ws/queue?token=${token}`);
-    ws.onmessage = () => load();
+    ws.onmessage = () => { load(); setChanged((n) => n + 1); };
     const ping = setInterval(() => ws.readyState === 1 && ws.send("ping"), 25_000);
     return () => { clearInterval(ping); ws.close(); };
   }, [load, token]);
@@ -55,6 +60,12 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
   if (open?.kind === "patient") {
     return <DoctorPatient token={token} appointment={open.appt} role={me?.role ?? "doctor"} onBack={back}
       onConsult={() => setOpen({ kind: "consult", appt: open.appt })} />;
+  }
+
+  if (tasksOpen) {
+    return <Tasks token={token} changed={changed} onBack={() => { setTasksOpen(false); load(); }}
+      onPatient={(t) => setOpen({ kind: "patient", appt: { id: "", patient_id: t.patient_id!, practitioner_id: null,
+        starts_at: t.due_at ?? new Date().toISOString(), consultation_type: t.title, status: "results", reference: "", patient_name: t.patient_name } })} />;
   }
 
   if (calendar && me) return <MyCalendar token={token} staffId={me.id} onBack={() => { setCalendar(false); load(); }} />;
@@ -119,6 +130,10 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
           <Button title="Open consultation" onPress={() => setOpen({ kind: "consult", appt: a })} />
         </View>
       ))}
+
+      {isClinical && (
+        <Button title={toDo ? `My tasks (${toDo})` : "My tasks"} variant={toDo ? "primary" : "secondary"} onPress={() => setTasksOpen(true)} />
+      )}
 
       {isClinical && toReview.length > 0 && (
         <>

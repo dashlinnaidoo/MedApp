@@ -177,6 +177,7 @@ def test_working_through_a_task(client, db_session, practice):
         and detail["events"][3]["note"] == "Moved to Friday"
     )
     assert titles(client, h["desk"]) == [] and titles(client, h["desk"], status="done") == [t.title]
+    assert titles(client, h["desk"], status="finished") == titles(client, h["desk"], status="all") == [t.title]
     audited = {a.action for a in db_session.query(AuditLog).filter_by(entity="task", entity_id=t.id)}
     assert {"task_opened", "task_started", "task_done"} <= audited
 
@@ -310,3 +311,40 @@ def test_screens_hear_about_tasks_after_the_save(client, db_session, practice, m
     assert heard == []
     db_session.commit()
     assert heard == [(practice.id, "tasks.changed")]
+
+
+def test_the_story_of_a_visit(client, db_session, practice):
+    h = setup_team(client, db_session, practice)
+    pid, appt = booked_patient(client, h)
+    url = f"/appointments/{appt['id']}"
+    move(db_session, practice, appointment_id=appt["id"])
+    open_task(
+        db_session, practice.id, "clinical", "Potassium is high", role="doctor", appointment_id=appt["id"]
+    )
+    db_session.commit()
+    client.patch(f"{url}/status", json={"status": "checked_in"}, headers=h["desk"])
+    client.post(f"{url}/call", json={"room": "Room 2"}, headers=h["nurse"])
+    c = client.post("/consultations", json={"appointment_id": appt["id"]}, headers=h["nurse"]).json()
+    client.patch(f"/consultations/{c['id']}", json={"symptoms": "Chest pain"}, headers=h["nurse"])
+    r = client.get(f"{url}/activity", headers=h["desk"])
+    assert [(a["what"], a["who"]) for a in r.json()] == [
+        ("Booked", "desk@a.test"),
+        ("Task added: Move Joseph's booking", "MediFlow"),
+        ("Checked in", "desk@a.test"),
+        ("Called in to Room 2", "nurse@a.test"),
+        ("Visit notes opened", "nurse@a.test"),
+    ]
+    assert "Chest" not in r.text and "Potassium" not in r.text
+    assert "Potassium is high" in client.get(f"{url}/activity", headers=h["doc"]).text
+    other = make_practice(db_session, "Practice B")
+    make_staff(db_session, other, "desk@b.test")
+    assert client.get(f"{url}/activity", headers=login(client, "desk@b.test")).status_code == 404
+
+
+def test_people_a_task_can_go_to(client, db_session, practice):
+    h = setup_team(client, db_session, practice)
+    make_staff(db_session, make_practice(db_session, "B"), "desk@b.test")
+    staff(db_session, "nurse@a.test").is_active = False
+    db_session.commit()
+    names = [p["full_name"] for p in client.get("/tasks/people", headers=h["desk"]).json()]
+    assert names == ["bill@a.test", "desk@a.test", "doc@a.test", "mgr@a.test"]

@@ -17,6 +17,7 @@ from ..schemas import (
     TaskNoteIn,
     TaskOut,
     TaskOutcomeIn,
+    TaskPersonOut,
     TaskSummaryOut,
 )
 from ..security import current_user
@@ -95,7 +96,7 @@ def list_tasks(
     user: User,
     db: DB,
     mine: bool = False,
-    status: Literal["open", "in_progress", "done", "cancelled", "all"] = "open",
+    status: Literal["open", "in_progress", "done", "cancelled", "finished", "all"] = "open",
     kind: str | None = None,
     patient_id: str | None = None,
     appointment_id: str | None = None,
@@ -105,8 +106,9 @@ def list_tasks(
     stmt = select(Task).where(Task.practice_id == user.practice_id, visible_to(user))
     if mine:
         stmt = stmt.where(on_plate_of(user))
+    groups = {"open": OPEN, "finished": ("done", "cancelled")}
     if status != "all":
-        stmt = stmt.where(Task.status.in_(OPEN) if status == "open" else Task.status == status)
+        stmt = stmt.where(Task.status.in_(groups.get(status, (status,))))
     for column, value in (
         (Task.kind, kind),
         (Task.patient_id, patient_id),
@@ -114,8 +116,9 @@ def list_tasks(
     ):
         if value:
             stmt = stmt.where(column == value)
-    order = PRESSING_FIRST if status in OPEN else (Task.completed_at.desc(), *PRESSING_FIRST)
-    limit = 1000 if status in OPEN else 200
+    finished = status in ("done", "cancelled", "finished")
+    order = (Task.completed_at.desc(), Task.id) if finished else PRESSING_FIRST
+    limit = 200 if finished else 1000
     return task_outs(db, user.practice_id, list(db.scalars(stmt.order_by(*order).limit(limit))))
 
 
@@ -178,6 +181,16 @@ def add_task(body: TaskIn, user: User, db: DB):
     )
     db.commit()
     return _one(db, user, t)
+
+
+@router.get("/people", response_model=list[TaskPersonOut])
+def people(user: User, db: DB):
+    """Everyone a task can be given to."""
+    return db.scalars(
+        select(StaffUser)
+        .where(StaffUser.practice_id == user.practice_id, StaffUser.is_active.is_(True))
+        .order_by(StaffUser.full_name)
+    ).all()
 
 
 @router.get("/{task_id}", response_model=TaskDetailOut)

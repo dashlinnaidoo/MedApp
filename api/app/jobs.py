@@ -27,7 +27,7 @@ from .calendar import calendar_url
 from .config import get_settings
 from .db import SessionLocal
 from .models import Appointment, AppointmentStatus, JobRun
-from .notifications import send_to_patient
+from .notifications import notify_patient
 from .scheduling import must_move
 from .services import local_when
 from .tasks import escalate_overdue, sweep_tasks
@@ -66,10 +66,11 @@ def send_reminders(db: Session, now: datetime | None = None) -> int:
     for a in week:
         if must_move(db, a) or not _mark(db, a, Appointment.reminder_week_sent_at, now):
             continue
-        send_to_patient(db, a.patient, (
+        notify_patient(db, a.patient, "Appointment reminder", (
             f"Reminder: your appointment is next week, {local_when(a.starts_at)}. Ref {a.reference}. "
             f"Add it to your calendar: {calendar_url(a.id)} "
-            "Please check your medical aid details in the app are up to date."))
+            "Please check your medical aid details in the app are up to date."),
+            {"type": "appointment", "appointment_id": a.id})
         sent += 1
 
     day = db.scalars(select(Appointment).where(
@@ -84,10 +85,11 @@ def send_reminders(db: Session, now: datetime | None = None) -> int:
             continue
         same_day = a.starts_at.astimezone(tz).date() == now.astimezone(tz).date()
         day_word = "today" if same_day else "tomorrow"
-        send_to_patient(db, a.patient, (
+        notify_patient(db, a.patient, "Appointment reminder", (
             f"Reminder: your appointment is {day_word}, {local_when(a.starts_at)}. Ref {a.reference}. "
             "When you arrive, check in on the app or at reception. "
-            f"Calendar: {calendar_url(a.id)} Reply or call the practice if you can't make it."))
+            f"Calendar: {calendar_url(a.id)} Call the practice if you can't make it."),
+            {"type": "appointment", "appointment_id": a.id})
         # A booking made for tomorrow doesn't need a week reminder later.
         a.reminder_week_sent_at = a.reminder_week_sent_at or now
         sent += 1

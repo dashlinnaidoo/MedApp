@@ -11,7 +11,7 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from . import results_catalogue
+from . import audit, results_catalogue
 from .billing import draft_from_consultation
 from .config import get_settings
 from .db import Base, SessionLocal, engine, prepare_sqlite
@@ -23,7 +23,9 @@ from .models import (
     ConsultationStatus,
     ConsultationVersion,
     ContactChannel,
+    DayOff,
     InvoiceStatus,
+    OutboundMessage,
     Patient,
     PatientResult,
     Payment,
@@ -38,6 +40,7 @@ from .models import (
 from .routers.consultations import build_patient_summary
 from .security import hash_password
 from .services import new_reference
+from .tasks import open_task, sweep_tasks
 
 # Short on purpose, for demos only. Real staff accounts need 10+ characters.
 DEMO_PASSWORD = "1234"
@@ -174,6 +177,11 @@ def run(reset: bool = False) -> None:
             a.checked_in_at = when - timedelta(minutes=10)
         db.add(a)
         db.flush()
+        desk = users["reception@demo.test"].id
+        audit.record(db, practice_id=pid, actor=f"patient:{p.id}" if src == BookingSource.patient_app else desk,
+                     action="create", entity="appointment", entity_id=a.id)
+        if a.checked_in_at:
+            audit.record(db, practice_id=pid, actor=desk, action="check_in", entity="appointment", entity_id=a.id)
         return a
 
     def consult(p, doctor, appt, when, *, symptoms, diagnoses, procedures, vitals,
@@ -301,6 +309,42 @@ def run(reset: bool = False) -> None:
     visit(nomsa, dr2, _local(today - timedelta(days=3), 11), AppointmentStatus.no_show)
     visit(sarah, dr1, _local(today + timedelta(days=7), 14), AppointmentStatus.booked, src=BookingSource.patient_app)
 
+    # Dr Dlamini takes a day off when Nomsa is already booked, so her booking must move.
+    off = next(d for d in (today + timedelta(days=n) for n in range(3, 8)) if d.weekday() < 5)
+    visit(nomsa, dr2, _local(off, 10), AppointmentStatus.booked, src=BookingSource.patient_app)
+    db.add(DayOff(practice_id=pid, practitioner_id=dr2.id, first_day=off, last_day=off, reason="Family event"))
+
+    # --- the work queue: some opened by the system, some by people -----------
+    now = datetime.now(timezone.utc)
+    db.flush()
+    for r in db.query(PatientResult).filter(PatientResult.reviewed_at.is_(None)):
+        open_task(db, pid, "result_review", f"Review {r.title} for Joseph Mahlangu", role="doctor",
+                  dedupe_key=f"result_review:{r.id}", patient_id=r.patient_id, related=("result", r.id),
+                  due_at=now + timedelta(hours=20), link=f"/patients/{r.patient_id}#results",
+                  created_by=users["nurse@demo.test"].id)
+    open_task(db, pid, "clinical", "Phone Joseph Mahlangu about feeling dizzy", role="nurse", priority="high",
+              detail="He felt dizzy when standing. Ask if it is better and check he takes his tablets in the morning.",
+              patient_id=joseph.id, due_at=now + timedelta(hours=4), created_by=dr1.id)
+    open_task(db, pid, "general", "Order more flu vaccines", role="nurse", detail="Four doses left in the fridge.",
+              due_at=now + timedelta(days=2), created_by=users["manager@demo.test"].id)
+    open_task(db, pid, "general", "Phone Pieter Smit about parking for his wheelchair", role="receptionist",
+              patient_id=pieter.id, due_at=now + timedelta(hours=1), created_by=users["reception@demo.test"].id)
+    open_task(db, pid, "collect_payment", "Arrange payment with Thabo Nkosi", role="billing_admin", priority="high",
+              detail="He paid part of his last account in cash.", patient_id=thabo.id, due_at=now - timedelta(hours=3),
+              link="/billing", created_by=users["manager@demo.test"].id)
+    db.commit()
+    sweep_tasks(db)
+
+    for p, title, body, kind, ago in (
+        (sarah, "Appointment booked", f"Your appointment is booked for {today + timedelta(days=7):%a %d %b} at 14:00.", "appointment", 4),
+        (sarah, "Your test results are ready", "Your test results are ready. Sign in to the practice app or website to see them, or ask at reception.", "results", 9),
+        (lily, "Appointment booked", f"Your appointment is booked for {today:%a %d %b} at 11:00.", "appointment", 2),
+    ):
+        db.add(OutboundMessage(practice_id=pid, patient_id=p.id, channel=ContactChannel.app, to="1 device(s)", title=title,
+                               body=body, data={"type": kind}, status="sent", created_at=now - timedelta(days=ago)))
+    db.add(OutboundMessage(practice_id=pid, patient_id=pieter.id, channel=ContactChannel.in_person, title="Appointment booked",
+                           body=f"Your appointment is booked for {today:%a %d %b} at 10:00. Show this slip or your ID at reception.",
+                           data={"type": "appointment"}, status="print_at_reception", created_at=now - timedelta(days=1)))
     db.commit()
     print(f"Seeded {practice.name} ({practice.id})")
     print(f"Staff sign-ins (password for all: {DEMO_PASSWORD}):")

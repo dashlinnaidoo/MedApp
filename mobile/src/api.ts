@@ -63,6 +63,22 @@ export async function api<T>(path: string, init: RequestInit = {}, token?: strin
   return body as T;
 }
 
+export type Task = {
+  id: string; kind: string; kind_label: string; title: string; detail: string;
+  status: "open" | "in_progress" | "done" | "cancelled"; priority: "urgent" | "high" | "normal" | "low";
+  assigned_role: string; assigned_to_id: string | null; assigned_to_name: string; due_at: string | null; overdue: boolean;
+  /** Urgent and high priority tasks need a note on what was done. */
+  needs_outcome: boolean; patient_id: string | null; patient_name: string; completion_criteria: string;
+};
+
+/** Something the practice told the patient. */
+export type PortalMessage = { id: string; patient_id: string; patient_name: string; title: string; body: string;
+  data: { type?: string }; created_at: string };
+
+/** "Tue 22 Dec, 14:00" */
+export const shortWhen = (iso: string) => new Date(iso).toLocaleString("en-ZA", {
+  weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: TIME_ZONE });
+
 /** The practice website on the same computer as the API (it runs on port 3000). */
 export const WEB_URL = process.env.EXPO_PUBLIC_WEB_URL ?? API_URL.replace(/:\d+$/, ":3000");
 

@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import InvoiceItems from "../InvoiceItems";
 import Pill from "../Pill";
 import StaffNav from "../StaffNav";
+import VisitTasks from "../VisitTasks";
 import { MoveList, moveLink } from "../WorkCalendar";
 import {
   API_URL, BILL_TO, TIME_ZONE, api, formatTime, getToken, label, rands,
@@ -31,6 +32,7 @@ export default function ReceptionDashboard() {
   const [day, setDay] = useState(localDay());
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState(CANCEL_REASONS[0]);
+  const [visitOpen, setVisitOpen] = useState<string | null>(null);
   const isToday = day === localDay();
   const [visits, setVisits] = useState<FrontDeskVisit[]>([]);
   const [toVerify, setToVerify] = useState<{ patient: Patient; starts_at: string; has_medical_aid: boolean }[]>([]);
@@ -216,7 +218,8 @@ export default function ReceptionDashboard() {
               {appointments.map((a) => {
                 const next = NEXT_STEP[a.status];
                 return (
-                  <tr key={a.id} className={`stripe s-${a.status}`}>
+                  <Fragment key={a.id}>
+                  <tr className={`stripe s-${a.status}`}>
                     <td>{formatTime(a.starts_at)}</td>
                     <td><Link href={`/patients/${a.patient_id}`}>{a.patient_name}</Link>
                       {a.has_medical_aid && !a.medical_aid_verified && !["completed", "cancelled", "no_show"].includes(a.status) && (
@@ -249,9 +252,13 @@ export default function ReceptionDashboard() {
                       )}
                       {clinician && ["checked_in", "with_nurse", "ready_for_doctor", "with_doctor"].includes(a.status) && (
                         <Link href={`/consult/${a.id}`}><button className="small">Open</button></Link>
-                      )}
+                      )}{" "}
+                      <button className="small secondary" aria-expanded={visitOpen === a.id}
+                        onClick={() => setVisitOpen(visitOpen === a.id ? null : a.id)}>{visitOpen === a.id ? "Hide tasks" : "Tasks and history"}</button>
                     </td>
                   </tr>
+                  {visitOpen === a.id && <tr><td colSpan={7}><VisitTasks appointmentId={a.id} /></td></tr>}
+                  </Fragment>
                 );
               })}
             </tbody>

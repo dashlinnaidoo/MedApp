@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import audit
+from ..activity import visit_activity
 from ..calendar import calendar_url
 from ..db import get_db
 from ..models import (
@@ -17,10 +18,10 @@ from ..models import (
     Role,
     StaffUser,
 )
-from ..notifications import notify_patient, send_to_patient
+from ..notifications import notify_patient
 from ..realtime import hub
 from ..scheduling import away_reason, bookings_to_move, closed_reason, local_day, other_visit, slot_length
-from ..schemas import AppointmentIn, AppointmentOut, CallIn, QueueEntry, StatusIn
+from ..schemas import ActivityOut, AppointmentIn, AppointmentOut, CallIn, QueueEntry, StatusIn
 from ..security import CLINICAL, FRONT_DESK, require_roles
 from ..services import (
     WAITING,
@@ -76,7 +77,8 @@ def create_appointment(db: Session, practice_id: str, patient: Patient, *,
     db.add(appt)
     db.flush()
     if appt.source != BookingSource.walk_in:
-        send_to_patient(db, patient, booking_message(appt))
+        notify_patient(db, patient, "Appointment booked", booking_message(appt),
+                       {"type": "appointment", "appointment_id": appt.id})
     return appt
 
 
@@ -169,8 +171,10 @@ def set_status(appointment_id: str, body: StatusIn, user: Staff, db: DB):
     if (body.status == AppointmentStatus.cancelled and old != body.status and body.reason != "Rescheduled"
             and appt.starts_at > datetime.now(timezone.utc)):
         # Moving a booking already sends the new time, so only a real cancellation does this.
-        send_to_patient(db, appt.patient, f"Your appointment on {local_when(appt.starts_at)} has been "
-                                          "cancelled. Call the practice or use the app to book another time.")
+        notify_patient(db, appt.patient, "Appointment cancelled",
+                       f"Your appointment on {local_when(appt.starts_at)} has been "
+                       "cancelled. Call the practice or use the app to book another time.",
+                       {"type": "appointment", "appointment_id": appt.id})
     if body.status == AppointmentStatus.cancelled:
         close_for_visit(db, appt, "The booking was cancelled", user.id)
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="status",
@@ -195,6 +199,12 @@ def _appt(db: Session, practice_id: str, appointment_id: str) -> Appointment:
     if appt is None or appt.practice_id != practice_id:
         raise HTTPException(404, "Appointment not found")
     return appt
+
+
+@router.get("/{appointment_id}/activity", response_model=list[ActivityOut])
+def activity(appointment_id: str, user: Staff, db: DB):
+    """What happened with this visit and who did it, in plain words, without clinical details."""
+    return visit_activity(db, _appt(db, user.practice_id, appointment_id), user)
 
 
 MOVABLE = (AppointmentStatus.booked, AppointmentStatus.confirmed, AppointmentStatus.no_show)

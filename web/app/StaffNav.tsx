@@ -2,11 +2,14 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CASHIER, CLINICAL, FRONT_DESK, nice, setToken, type Me } from "@/lib/api";
+import { useCallback, useEffect, useState } from "react";
+import { CASHIER, CLINICAL, FRONT_DESK, api, nice, setToken, type Me, type TaskSummary } from "@/lib/api";
+import { useLive } from "@/lib/useLive";
 
 // Lucide icon paths (ISC licence), drawn inline so the nav needs no icon package.
 const ICONS: Record<string, string> = {
   today: "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 14h.01M12 14h.01M16 14h.01",
+  tasks: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11",
   book: "M8 2v4M16 2v4M21 13V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8M3 10h18M16 19h6M19 16v6",
   calendar: "M8 2v4M16 2v4M3 10h18M21 12V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7M17 17l5 5M22 17l-5 5",
   patients: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
@@ -25,6 +28,8 @@ function Icon({ name }: { name: string }) {
 
 const LINKS: { href: string; text: string; icon: string; roles: string[] }[] = [
   { href: "/reception", text: "Today", icon: "today", roles: FRONT_DESK },
+  { href: "/tasks", text: "Tasks", icon: "tasks",
+    roles: ["doctor", "receptionist", "nurse", "billing_admin", "practice_manager", "system_admin"] },
   { href: "/book", text: "Book a visit", icon: "book", roles: FRONT_DESK },
   { href: "/patients", text: "Patients", icon: "patients", roles: FRONT_DESK },
   { href: "/calendar", text: "My calendar", icon: "calendar", roles: ["doctor"] },
@@ -38,6 +43,12 @@ export default function StaffNav({ me }: { me: Me | null }) {
   const router = useRouter();
   const path = usePathname();
   const role = me?.role;
+  const [toDo, setToDo] = useState(0);
+  const count = useCallback(() => {
+    api<TaskSummary>("/tasks/summary").then((s) => setToDo(s.mine)).catch(() => {});
+  }, []);
+  useEffect(() => { if (me) count(); }, [me, count]);
+  useLive((e) => { if (e.type === "tasks.changed") count(); }, !!me);
   return (
     <header className="top">
       <div className="brand"><i aria-hidden />MediFlow</div>
@@ -46,6 +57,7 @@ export default function StaffNav({ me }: { me: Me | null }) {
           <Link key={l.href} className="nav" href={l.href}
             aria-current={path === l.href || (l.href !== "/reception" && path.startsWith(l.href)) ? "page" : undefined}>
             <Icon name={l.icon} />{l.text}
+            {l.href === "/tasks" && toDo > 0 && <span className="count" aria-label={`${toDo} to do`}>{toDo}</span>}
           </Link>
         ))}
       </nav>

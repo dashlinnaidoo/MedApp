@@ -7,11 +7,12 @@ import { showNotification } from "../notifications";
 import { CardScanButton, DocCard, KIND, KINDS, ScanForm, uploadDoc, type Doc, type DocKind } from "../documents";
 import { DEPENDANT_CODES, MEDICAL_AID_SCHEMES, PATIENT_VISIT_TYPES } from "../options";
 import { Button, Field, Header, Pick, Section, StatusPill, c, s } from "../ui";
+import Messages from "./Messages";
 
 type Me = Patient & { mobile_number: string | null; email: string | null; contact_channel: string;
   medical_aid_plan: string | null; dependant_code: string | null };
 type Practitioner = { id: string; full_name: string };
-type View_ = "home" | "book" | "details" | "details-scan" | "documents" | "results" | "visits";
+type View_ = "home" | "book" | "details" | "details-scan" | "documents" | "results" | "visits" | "messages";
 
 const IN_PROGRESS = ["checked_in", "with_nurse", "ready_for_doctor", "with_doctor"];
 const dayOf = (iso: string | Date) => new Date(iso).toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
@@ -91,6 +92,7 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
   }
 
   if (view === "book") return <Book token={token} people={people} onDone={() => { setView("home"); load(); }} />;
+  if (view === "messages") return <Messages token={token} onOpen={setView} onDone={() => setView("home")} />;
   if (view === "results") return <Results token={token} onDone={() => setView("home")} />;
   if (view === "visits") return <Visits token={token} onDone={() => setView("home")} />;
   if (view === "documents" && me) {
@@ -171,6 +173,12 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
       ))}
 
       {!!error && <Text style={s.error}>{error}</Text>}
+
+      <Text style={s.h2}>Messages</Text>
+      <Section>
+        <Text style={s.body}>Reminders and news from your practice, if you missed the notification.</Text>
+        <Button title="My messages" variant="secondary" onPress={() => setView("messages")} />
+      </Section>
 
       <Text style={s.h2}>Visit summaries</Text>
       <Section>

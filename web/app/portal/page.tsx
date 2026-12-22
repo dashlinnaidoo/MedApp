@@ -5,8 +5,8 @@ import Documents, { CardScan } from "../Documents";
 import Pill from "../Pill";
 import Choice from "../Choice";
 import {
-  API_URL, ApiError, FLAG_TEXT, PRACTICE_ID, TIME_ZONE, api, apiBlob, formatDate, formatTime, rands, rangeText,
-  type Appointment, type Invoice, type Patient, type PortalResult, type PortalVisit, type Practitioner,
+  API_URL, ApiError, FLAG_TEXT, PRACTICE_ID, TIME_ZONE, api, apiBlob, formatDate, formatTime, formatWhen, rands, rangeText,
+  type Appointment, type Invoice, type Patient, type PortalMessage, type PortalResult, type PortalVisit, type Practitioner,
 } from "@/lib/api";
 import { DEPENDANT_CODES, MEDICAL_AID_PLANS, MEDICAL_AID_SCHEMES } from "@/lib/options";
 
@@ -36,7 +36,7 @@ function dayKey(d: Date) {
 
 export default function Portal() {
   const [token, setTok] = useState<string | null>(null);
-  const [tab, setTab] = useState<"home" | "book" | "results" | "documents" | "details">("home");
+  const [tab, setTab] = useState<"home" | "book" | "messages" | "results" | "documents" | "details">("home");
 
   useEffect(() => { setTok(sessionStorage.getItem(KEY)); }, []);
   const signOut = () => { sessionStorage.removeItem(KEY); setTok(null); };
@@ -50,17 +50,60 @@ export default function Portal() {
         <a href="#" onClick={(e) => { e.preventDefault(); signOut(); }}>Sign out</a>
       </div>
       <div className="chips" role="tablist" style={{ marginBottom: "1.25rem" }}>
-        {([["home", "My visits"], ["book", "Book a visit"], ["results", "My results"], ["documents", "My documents"], ["details", "My details"]] as const).map(([k, t]) => (
+        {([["home", "My visits"], ["book", "Book a visit"], ["messages", "Messages"], ["results", "My results"], ["documents", "My documents"], ["details", "My details"]] as const).map(([k, t]) => (
           <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{t}</button>
         ))}
       </div>
       {tab === "home" && <Home token={token} onExpired={signOut} onBook={() => setTab("book")} />}
       {tab === "book" && <Book token={token} onBooked={() => setTab("home")} />}
+      {tab === "messages" && <Messages token={token} onOpen={setTab} />}
       {tab === "results" && <MyResults token={token} />}
       {tab === "documents" && <MyDocuments token={token} />}
       {tab === "details" && <Details token={token} />}
     </main>
   );
+}
+
+/** Where tapping a message takes you, by what it is about. */
+const MESSAGE_OPENS: Record<string, { tab: "home" | "results"; text: string }> = {
+  results: { tab: "results", text: "See my results" },
+  visit_summary: { tab: "home", text: "See my visit summary" },
+  appointment: { tab: "home", text: "See my visits" },
+};
+
+function Messages({ token, onOpen }: { token: string; onOpen: (tab: "home" | "results") => void }) {
+  const [messages, setMessages] = useState<PortalMessage[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api<PortalMessage[]>("/portal/notifications", {}, token).then(setMessages)
+      .catch(() => setError("We couldn't load your messages. Check your internet connection and try again."));
+  }, [token]);
+  const many = new Set((messages ?? []).map((m) => m.patient_id)).size > 1;
+  return (
+    <section className="card">
+      <h2>Messages from the practice</h2>
+      {error && <p className="alert" role="alert">{error}</p>}
+      {!messages && !error && <p className="muted">Loading…</p>}
+      {messages?.length === 0 && <p className="muted">No messages yet. Reminders and news about your visits appear here.</p>}
+      {messages?.map((m) => {
+        const opens = MESSAGE_OPENS[m.data.type ?? ""];
+        return (
+          <div key={m.id} className="rx">
+            <p style={{ margin: 0 }}><strong>{m.title}</strong>{many && ` · ${m.patient_name}`}</p>
+            <p className="muted" style={{ margin: 0 }}>{formatWhen(m.created_at)}</p>
+            <p style={{ margin: "0.4rem 0", overflowWrap: "anywhere" }}><WithLinks text={m.body} /></p>
+            {opens && <button className="small secondary" onClick={() => onOpen(opens.tab)}>{opens.text}</button>}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+/** Calendar links in reminders, shown as words instead of a long address. */
+function WithLinks({ text }: { text: string }) {
+  return <>{text.split(/(https?:\/\/\S+)/).map((part, i) => (
+    i % 2 ? <a key={i} href={part}>calendar link</a> : part))}</>;
 }
 
 function SignIn({ onToken }: { onToken: (t: string) => void }) {

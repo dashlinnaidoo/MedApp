@@ -943,3 +943,15 @@ class TaskSummaryOut(BaseModel):
     urgent: int
     overdue: int
     kinds: list[TaskKindCount]
+
+
+class TaskPersonOut(ORM):
+    id: str
+    full_name: str
+    role: Role
+
+
+class ActivityOut(BaseModel):
+    at: datetime
+    what: str
+    who: str

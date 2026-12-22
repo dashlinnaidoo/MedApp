@@ -18,7 +18,7 @@ from .. import documents as docs
 from .. import results_catalogue as cat
 from ..db import get_db
 from ..models import DocumentKind, Patient, PatientResult, ResultKind, Role, StaffUser
-from ..notifications import send_to_patient
+from ..notifications import notify_patient
 from ..schemas import DocumentIn, DocumentRemoveIn, ResultIn, ResultOut, ResultReleaseIn
 from ..security import CLINICAL, current_user, require_roles
 from ..tasks import close_tasks, open_task
@@ -205,8 +205,9 @@ def release(result_id: str, body: ResultReleaseIn, user: Doctor, db: DB):
         patient = db.get(Patient, patient.guardian_patient_id) or patient
     if first_release:
         # The message never contains the result itself.
-        send_to_patient(db, patient, "Your test results are ready. Sign in to the practice app "
-                                     "or website to see them, or ask at reception.")
+        notify_patient(db, patient, "Your test results are ready",
+                       "Your test results are ready. Sign in to the practice app "
+                       "or website to see them, or ask at reception.", {"type": "results"})
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="release",
                  entity="result", entity_id=r.id, detail={"patient_flag": body.patient_flag})
     db.commit()

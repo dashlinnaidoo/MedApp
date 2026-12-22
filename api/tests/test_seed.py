@@ -20,3 +20,6 @@ def test_demo_data(tmp_path: Path):
     # Joseph Mahlangu can sign in to the patient app with his own number.
     row = con.execute("SELECT mobile_number FROM patients WHERE first_name = 'Joseph'").fetchone()
     assert row == ("+27820000006",)
+    # The work queue has something for every role.
+    roles = {r for (r,) in con.execute("SELECT DISTINCT assigned_role FROM tasks WHERE status = 'open'")}
+    assert roles == {"doctor", "nurse", "receptionist", "billing_admin"}

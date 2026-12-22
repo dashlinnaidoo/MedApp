@@ -241,6 +241,26 @@ export function rangeText(low: number | null, high: number | null) {
 
 export const FLAG_TEXT: Record<string, string> = { L: "Low", H: "High", LL: "Critically low", HH: "Critically high" };
 
+// --- tasks ------------------------------------------------------------------
+export type Task = {
+  id: string; kind: string; kind_label: string; clinical: boolean; title: string; detail: string;
+  status: "open" | "in_progress" | "done" | "cancelled"; priority: "urgent" | "high" | "normal" | "low";
+  assigned_role: Role; assigned_to_id: string | null; assigned_to_name: string; due_at: string | null; overdue: boolean;
+  /** Urgent and high priority tasks need a note on what was done. */
+  needs_outcome: boolean; escalated_at: string | null; patient_id: string | null; patient_name: string;
+  appointment_id: string | null; invoice_id: string | null; related_type: string | null; related_id: string | null;
+  completion_criteria: string; link: string | null; created_at: string; completed_at: string | null; outcome: string | null;
+};
+export type TaskDetail = Task & { events: { action: string; actor_name: string; note: string; at: string }[] };
+export type TaskSummary = { total: number; mine: number; urgent: number; overdue: number;
+  kinds: { kind: string; label: string; count: number }[] };
+export type Person = { id: string; full_name: string; role: Role };
+/** One line of a visit's history. */
+export type Activity = { at: string; what: string; who: string };
+/** Something the practice told the patient. */
+export type PortalMessage = { id: string; patient_id: string; patient_name: string; title: string; body: string;
+  data: { type?: string }; created_at: string };
+
 export const CLINICAL: Role[] = ["doctor", "nurse"];
 export const FRONT_DESK: Role[] = ["receptionist", "nurse", "doctor", "practice_manager", "system_admin"];
 export const CASHIER: Role[] = ["billing_admin", "practice_manager", "receptionist", "system_admin"];

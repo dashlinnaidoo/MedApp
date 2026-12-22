@@ -17,6 +17,8 @@ import PatientSignUp from "./src/screens/PatientSignUp";
 import RoleChoice from "./src/screens/RoleChoice";
 import { c, s } from "./src/ui";
 
+const DEVICES: Record<Mode, string> = { patient: "/portal/devices", doctor: "/staff-devices" };
+
 export default function App() {
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<Mode | null>(null);
@@ -43,21 +45,20 @@ export default function App() {
     await saveToken(mode!, t);
     setToken(t);
     setSigningUp(false);
-    if (mode === "patient") {
-      // Register this phone so the next sign-in code arrives as a push notification.
-      const push = await getPushToken();
-      if (push) {
-        api("/portal/devices", { method: "POST", body: JSON.stringify({ push_token: push, platform: Platform.OS }) }, t)
-          .catch(() => {});
-      }
+    // Register this phone, so patients get their sign-in codes and messages, and staff
+    // their urgent and overdue tasks, as push notifications.
+    const push = await getPushToken();
+    if (push) {
+      api(DEVICES[mode!], { method: "POST", body: JSON.stringify({ push_token: push, platform: Platform.OS }) }, t)
+        .catch(() => {});
     }
   };
 
   const signOut = useCallback(async () => {
-    if (mode === "patient" && token) {
+    if (mode && token) {
       const push = await getPushToken();
       if (push) {
-        await api("/portal/devices/remove", { method: "POST", body: JSON.stringify({ push_token: push }) }, token)
+        await api(`${DEVICES[mode]}/remove`, { method: "POST", body: JSON.stringify({ push_token: push }) }, token)
           .catch(() => {});
       }
     }
