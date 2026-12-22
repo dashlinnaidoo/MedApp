@@ -1,11 +1,12 @@
 """Forms and answers for everything before the visit: kinds of visit, urgent
 times, moving a booking, the waiting list and getting ready."""
 
-from datetime import time
+from datetime import date, datetime, time
+from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
-from .schemas import ORM
+from .schemas import ORM, FormError, PersonChecks, _practice_time
 
 
 def _trim(v):
@@ -62,3 +63,12 @@ class UrgentSlotOut(ORM):
     weekday: int
     start_time: time
     minutes: int
+
+
+# --- moving a booking ----------------------------------------------------------
+class MoveIn(BaseModel):
+    starts_at: datetime
+    # Empty keeps the doctor.
+    practitioner_id: str | None = None
+
+    _local = field_validator("starts_at", mode="after")(classmethod(lambda cls, v: _practice_time(v)))

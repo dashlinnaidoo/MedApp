@@ -157,6 +157,8 @@ class AppointmentIn(BaseModel):
     source: BookingSource = BookingSource.reception
     # Moving a booking: the old one is cancelled together with making this one.
     replaces_id: str | None = None
+    # The time was picked from the open times, so say so when someone else just took it.
+    only_if_open: bool = False
 
     _local = field_validator("starts_at", mode="after")(classmethod(lambda cls, v: _practice_time(v)))
 

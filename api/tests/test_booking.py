@@ -1,14 +1,20 @@
 """Visit types, urgent times, and patients confirming and moving their own bookings."""
 
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
 
+from app.jobs import send_reminders
 from app.models import (
+    Appointment,
+    AuditLog,
+    OutboundMessage,
+    Patient,
     PractitionerSchedule,
     Role,
     StaffUser,
+    Task,
     UrgentSlot,
     VisitType,
 )
@@ -220,3 +226,181 @@ def test_who_may_change_urgent_times(client, db_session, practice, team):
     theirs = make_staff(db_session, make_practice(db_session, "B"), "doc@b.test")
     assert urgent(client, team, staff=theirs.id).status_code == 404
     assert db_session.query(UrgentSlot).count() == 1
+
+
+# --- confirming and moving ----------------------------------------------------
+
+
+@pytest.fixture()
+def told(monkeypatch):
+    """Every live update sent to the practice's screens."""
+    seen = []
+    monkeypatch.setattr("app.realtime.hub.notify", lambda practice_id, event: seen.append(event["type"]))
+    return seen
+
+
+def confirm(client, h, appt):
+    return client.post(f"/portal/appointments/{appt['id']}/confirm", headers=h["sarah"])
+
+
+def move(client, h, appt, starts, who="sarah", **extra):
+    return client.post(
+        f"/portal/appointments/{appt['id']}/move",
+        headers=h[who],
+        json={"starts_at": starts.isoformat(), **extra},
+    )
+
+
+def audits(db, appt, action):
+    return db.query(AuditLog).filter_by(entity_id=appt["id"], action=action).all()
+
+
+def test_confirming_twice_is_the_same_as_once(client, db_session, team, told):
+    appt = book(client, team, at(8)).json()
+    told.clear()
+    first, second = confirm(client, team, appt), confirm(client, team, appt)
+    assert (first.status_code, second.status_code) == (200, 200)
+    assert first.json()["status"] == second.json()["status"] == "confirmed"
+    assert len(audits(db_session, appt, "confirm")) == 1 and told.count("appointment.changed") == 1
+    assert db_session.get(Appointment, appt["id"]).confirmed_at is not None
+    client.post(f"/portal/appointments/{appt['id']}/cancel", headers=team["sarah"])
+    assert confirm(client, team, appt).status_code == 409
+
+
+def test_screens_hear_about_everything_a_patient_does(client, team, told):
+    appt = book(client, team, at(8)).json()
+    assert told == ["appointment.created"]
+    move(client, team, appt, at(8, 15))
+    client.post(f"/portal/appointments/{appt['id']}/cancel", headers=team["sarah"])
+    assert told.count("appointment.changed") == 2
+
+
+def test_moving_keeps_the_booking_and_starts_its_reminders_again(client, db_session, team):
+    appt = book(client, team, at(8)).json()
+    confirm(client, team, appt)
+    row = db_session.get(Appointment, appt["id"])
+    row.reminder_week_sent_at = row.reminder_sent_at = datetime.now(timezone.utc)
+    db_session.add(
+        Task(
+            practice_id=team["practice_id"],
+            kind="move_booking",
+            title="Move",
+            appointment_id=row.id,
+            assigned_role="receptionist",
+            dedupe_key=f"move_booking:{row.id}",
+        )
+    )
+    db_session.commit()
+    r = move(client, team, appt, at(8, 30))
+    assert r.status_code == 200, r.text
+    new = r.json()
+    assert (new["id"], new["reference"], new["status"]) == (appt["id"], appt["reference"], "booked")
+    row = db_session.get(Appointment, appt["id"])
+    assert row.starts_at == at(8, 30)
+    assert (row.reminder_week_sent_at, row.reminder_sent_at, row.confirmed_at) == (None, None, None)
+    assert free(client, team) == ["08:00", "08:15", "08:45"]
+    (a,) = audits(db_session, appt, "move")
+    assert (a.detail["from"], a.detail["to"]) == (at(8).isoformat(), at(8, 30).isoformat())
+    assert db_session.query(Task).one().status == "done"
+    # A second tap changes nothing and sends nothing.
+    sent = db_session.query(OutboundMessage).count()
+    assert move(client, team, appt, at(8, 30)).status_code == 200
+    assert db_session.query(OutboundMessage).count() == sent and len(audits(db_session, appt, "move")) == 1
+    history = client.get(f"/appointments/{appt['id']}/activity", headers=team["desk"]).json()
+    assert [(x["what"], x["who"]) for x in history if "tim" in x["what"] or "onfirm" in x["what"]] == [
+        ("Confirmed", "Patient"),
+        ("Moved to another time", "Patient"),
+    ]
+
+
+def test_a_time_that_has_just_gone_leaves_the_old_booking_alone(client, db_session, team):
+    appt = book(client, team, at(8)).json()
+    other = client.post(
+        "/patients",
+        headers=team["desk"],
+        json={"first_name": "Thabo", "last_name": "N", "date_of_birth": "1985-01-01"},
+    ).json()["patient"]["id"]
+    client.post(
+        "/appointments",
+        headers=team["desk"],
+        json={"patient_id": other, "starts_at": at(8, 30).isoformat(), "practitioner_id": team["doc_id"]},
+    )
+    r = move(client, team, appt, at(8, 30))
+    assert r.status_code == 409 and "still booked" in r.json()["detail"]
+    row = db_session.get(Appointment, appt["id"])
+    db_session.refresh(row)
+    assert (row.starts_at, row.status.value) == (at(8), "booked")
+
+
+def test_a_longer_visit_can_shift_by_one_slot(client, team):
+    appt = book(client, team, at(8), "Procedure").json()
+    assert free(client, team, visit_type="Procedure") == ["08:30"]
+    assert free(client, team, moving=appt["id"]) == ["08:00", "08:15", "08:30"]
+    r = move(client, team, appt, at(8, 15))
+    assert r.status_code == 200 and r.json()["duration_minutes"] == 30
+
+
+def test_moving_until_the_visit_starts_and_only_your_own(client, db_session, practice, team, monkeypatch):
+    lily = Patient(
+        practice_id=practice.id,
+        first_name="Lily",
+        last_name="E",
+        date_of_birth=date(2018, 1, 1),
+        guardian_patient_id=team["sarah_id"],
+    )
+    db_session.add(lily)
+    db_session.commit()
+    appt = book(client, team, at(8), for_patient_id=lily.id).json()
+    assert move(client, team, appt, at(8, 15)).status_code == 200
+    # Someone else's booking doesn't exist for you.
+    _, thabo = patient_token(client, practice, monkeypatch, mobile="0820000002", first_name="Thabo")
+    assert move(client, {"thabo": thabo}, appt, at(8, 30), "thabo").status_code == 404
+    assert (
+        client.get(
+            "/portal/availability",
+            headers=thabo,
+            params={"practitioner_id": team["doc_id"], "day": DAY.isoformat(), "moving": appt["id"]},
+        ).status_code
+        == 404
+    )
+    # Two visits at one time aren't possible.
+    mine = book(client, team, at(8, 45), for_patient_id=lily.id).json()
+    assert move(client, team, mine, at(8, 15)).status_code == 409
+    row = db_session.get(Appointment, appt["id"])
+    row.starts_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    db_session.commit()
+    r = move(client, team, appt, at(8, 30))
+    assert r.status_code == 409 and "phone the practice" in r.json()["detail"]
+
+
+def test_moving_to_another_doctor(client, db_session, practice, team):
+    make_staff(db_session, practice, "doc2@a.test", Role.doctor)
+    doc2 = morning(db_session, practice, "doc2@a.test")
+    appt = book(client, team, at(8)).json()
+    r = move(client, team, appt, at(8), practitioner_id=doc2.id)
+    assert r.status_code == 200 and r.json()["practitioner_name"] == "doc2@a.test"
+    assert "08:00" in free(client, team)
+    theirs = make_staff(db_session, make_practice(db_session, "B"), "doc@b.test", Role.doctor)
+    assert move(client, team, appt, at(8, 15), practitioner_id=theirs.id).status_code == 404
+
+
+def test_the_day_before_reminder_asks_the_patient_to_confirm(client, db_session, team):
+    appt = book(client, team, at(8)).json()
+    now = at(8) - timedelta(hours=20)
+    send_reminders(db_session, now=now)
+    last = db_session.query(OutboundMessage).order_by(OutboundMessage.created_at.desc()).first()
+    assert "confirm" in last.body and last.data["appointment_id"] == appt["id"]
+
+
+def test_reception_is_told_when_an_open_time_was_just_taken(client, db_session, team):
+    """Double-booking on purpose is allowed; clicking an open time that has gone isn't on purpose."""
+    book(client, team, at(8))
+    pid = client.post(
+        "/patients",
+        headers=team["desk"],
+        json={"first_name": "Thabo", "last_name": "N", "date_of_birth": "1985-01-01"},
+    ).json()["patient"]["id"]
+    body = {"patient_id": pid, "starts_at": at(8).isoformat(), "practitioner_id": team["doc_id"]}
+    r = client.post("/appointments", headers=team["desk"], json={**body, "only_if_open": True})
+    assert r.status_code == 409 and "just been taken" in r.json()["detail"]
+    assert client.post("/appointments", headers=team["desk"], json=body).status_code == 201

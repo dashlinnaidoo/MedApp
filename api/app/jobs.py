@@ -87,6 +87,7 @@ def send_reminders(db: Session, now: datetime | None = None) -> int:
         day_word = "today" if same_day else "tomorrow"
         notify_patient(db, a.patient, "Appointment reminder", (
             f"Reminder: your appointment is {day_word}, {local_when(a.starts_at)}. Ref {a.reference}. "
+            "Please confirm in the app or on the website that you are coming. "
             "When you arrive, check in on the app or at reception. "
             f"Calendar: {calendar_url(a.id)} Call the practice if you can't make it."),
             {"type": "appointment", "appointment_id": a.id})

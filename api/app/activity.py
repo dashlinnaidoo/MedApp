@@ -26,6 +26,8 @@ STATUS_WORDS = {
 WORDS = {
     ("appointment", "create"): "Booked",
     ("appointment", "cancel"): "Cancelled",
+    ("appointment", "confirm"): "Confirmed",
+    ("appointment", "move"): "Moved to another time",
     ("appointment", "check_in"): "Checked in",
     ("appointment", "vitals_done"): "Finished with the nurse, waiting for the doctor",
     ("consultation", "create"): "Visit notes opened",

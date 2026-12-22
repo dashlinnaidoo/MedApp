@@ -126,7 +126,8 @@ def _kept_for_urgent(db: Session, practitioner_id: str, day: date) -> list[tuple
     tz = ZoneInfo(get_settings().practice_timezone)
     rows = db.scalars(select(UrgentSlot).where(
         UrgentSlot.practitioner_id == practitioner_id, UrgentSlot.weekday == day.weekday()))
-    starts = [(datetime.combine(day, u.start_time, tzinfo=tz).astimezone(timezone.utc), u.minutes) for u in rows]
+    starts = [(datetime.combine(day, u.start_time, tzinfo=tz).astimezone(timezone.utc), u.minutes)
+              for u in rows]
     return [(s, s + timedelta(minutes=m)) for s, m in starts]
 
 
@@ -168,7 +169,7 @@ def open_slots(db: Session, practice_id: str, practitioner_id: str, day: date, m
     return sorted(slots)
 
 
-def is_open(db: Session, practice_id: str, practitioner_id: str, starts_at: datetime, minutes: int | None = None,
-            ignore_id: str | None = None) -> bool:
+def is_open(db: Session, practice_id: str, practitioner_id: str, starts_at: datetime,
+            minutes: int | None = None, include_urgent: bool = False, ignore_id: str | None = None) -> bool:
     return _aware(starts_at) in open_slots(db, practice_id, practitioner_id, local_day(starts_at), minutes,
-                                           ignore_id=ignore_id)
+                                           include_urgent, ignore_id)

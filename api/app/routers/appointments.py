@@ -20,7 +20,15 @@ from ..models import (
 )
 from ..notifications import notify_patient
 from ..realtime import hub
-from ..scheduling import away_reason, bookings_to_move, closed_reason, local_day, other_visit, slot_length
+from ..scheduling import (
+    away_reason,
+    bookings_to_move,
+    closed_reason,
+    is_open,
+    local_day,
+    other_visit,
+    slot_length,
+)
 from ..schemas import ActivityOut, AppointmentIn, AppointmentOut, CallIn, QueueEntry, StatusIn
 from ..security import CLINICAL, FRONT_DESK, require_roles
 from ..services import (
@@ -30,6 +38,7 @@ from ..services import (
     estimate_wait,
     local_when,
     new_reference,
+    reserve_calendar,
     reserve_patient,
     waiting_queue,
 )
@@ -96,11 +105,17 @@ def book(body: AppointmentIn, user: Staff, db: DB):
     closed = check(db, user.practice_id, body.practitioner_id, local_day(body.starts_at))
     if closed:
         raise HTTPException(409, f"{closed} Please choose another day or doctor.")
-    fields = body.model_dump(exclude={"patient_id", "replaces_id"})
+    fields = body.model_dump(exclude={"patient_id", "replaces_id", "only_if_open"})
     if "duration_minutes" not in body.model_fields_set:
         fields["duration_minutes"] = (
             visit_types.minutes_for(db, user.practice_id, body.consultation_type)
             or slot_length(db, user.practice_id, body.practitioner_id, body.starts_at))
+    if body.practitioner_id and body.source != BookingSource.walk_in:
+        reserve_calendar(db, body.practitioner_id)
+        if body.only_if_open and not is_open(db, user.practice_id, body.practitioner_id, body.starts_at,
+                                             fields["duration_minutes"], include_urgent=True,
+                                             ignore_id=body.replaces_id):
+            raise HTTPException(409, "That time has just been taken. Please pick another.")
     replaces = None
     if body.replaces_id:
         replaces = _appt(db, user.practice_id, body.replaces_id)

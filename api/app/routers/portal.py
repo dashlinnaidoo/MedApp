@@ -16,7 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit, visit_types
+from .. import audit, booking, visit_types
 from .. import documents as docs
 from .. import results_catalogue as cat
 from ..billing import to_out
@@ -68,6 +68,7 @@ from ..schemas import (
     StatementOut,
     TokenOut,
 )
+from ..schemas_before_visit import MoveIn
 from ..services import day_bounds, ensure_number_free, estimate_wait, reserve_calendar, waiting_queue
 from ..tasks import close_for_visit
 from .appointments import create_appointment
@@ -242,6 +243,34 @@ def book(body: PatientBookingIn, patient: Me, db: DB, source: BookingSource = Bo
     audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}",
                  action="create", entity="appointment", entity_id=appt.id)
     db.commit()
+    hub.notify(appt.practice_id, {"type": "appointment.created", "id": appt.id})
+    return appt
+
+
+def _my_appointment(db: Session, patient: Patient, appointment_id: str) -> Appointment:
+    appt = db.get(Appointment, appointment_id)
+    if appt is None or appt.patient_id not in _allowed_patient_ids(db, patient):
+        raise HTTPException(404, "Appointment not found")
+    return appt
+
+
+@router.post("/appointments/{appointment_id}/confirm", response_model=AppointmentOut)
+def confirm(appointment_id: str, patient: Me, db: DB):
+    """The patient says they are coming."""
+    appt = _my_appointment(db, patient, appointment_id)
+    if booking.confirm(db, appt, f"patient:{patient.id}"):
+        db.commit()
+        hub.notify(appt.practice_id, {"type": "appointment.changed", "id": appt.id})
+    return appt
+
+
+@router.post("/appointments/{appointment_id}/move", response_model=AppointmentOut)
+def move(appointment_id: str, body: MoveIn, patient: Me, db: DB):
+    """Change a booking to another open time. The old time is only given up once the new one is theirs."""
+    appt = _my_appointment(db, patient, appointment_id)
+    booking.move(db, appt, body.starts_at, body.practitioner_id, f"patient:{patient.id}")
+    db.commit()
+    hub.notify(appt.practice_id, {"type": "appointment.changed", "id": appt.id})
     return appt
 
 
@@ -257,6 +286,7 @@ def cancel(appointment_id: str, patient: Me, db: DB):
     audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}",
                  action="cancel", entity="appointment", entity_id=appt.id)
     db.commit()
+    hub.notify(appt.practice_id, {"type": "appointment.changed", "id": appt.id})
     return appt
 
 
@@ -339,12 +369,15 @@ def practitioners(patient: Me, db: DB):
 
 @router.get("/availability")
 def availability(practitioner_id: str, day: date, patient: Me, db: DB,
-                 visit_type: str | None = None) -> list[str]:
+                 visit_type: str | None = None, moving: str | None = None) -> list[str]:
+    """``moving`` is a booking the patient wants to move: times that fit it, counting its own as free."""
     doc = db.get(StaffUser, practitioner_id)
     if doc is None or doc.practice_id != patient.practice_id:
         raise HTTPException(404, "Doctor not found")
-    minutes = visit_types.minutes_for(db, patient.practice_id, visit_type)
-    return [s.isoformat() for s in open_slots(db, patient.practice_id, practitioner_id, day, minutes)]
+    minutes = (_my_appointment(db, patient, moving).duration_minutes if moving
+               else visit_types.minutes_for(db, patient.practice_id, visit_type))
+    return [s.isoformat() for s in open_slots(db, patient.practice_id, practitioner_id, day, minutes,
+                                              ignore_id=moving)]
 
 
 @router.get("/availability/closed", response_model=ClosedOut)
