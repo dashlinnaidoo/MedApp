@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .holidays import holiday_name
-from .models import Appointment, AppointmentStatus, DayOff, PractitionerSchedule, StaffUser
+from .models import Appointment, AppointmentStatus, DayOff, PractitionerSchedule, StaffUser, UrgentSlot
 
 INACTIVE = (AppointmentStatus.cancelled, AppointmentStatus.no_show)
 
@@ -122,7 +122,19 @@ def slot_length(db: Session, practice_id: str, practitioner_id: str | None, star
     return 15
 
 
-def open_slots(db: Session, practice_id: str, practitioner_id: str, day: date) -> list[datetime]:
+def _kept_for_urgent(db: Session, practitioner_id: str, day: date) -> list[tuple[datetime, datetime]]:
+    tz = ZoneInfo(get_settings().practice_timezone)
+    rows = db.scalars(select(UrgentSlot).where(
+        UrgentSlot.practitioner_id == practitioner_id, UrgentSlot.weekday == day.weekday()))
+    starts = [(datetime.combine(day, u.start_time, tzinfo=tz).astimezone(timezone.utc), u.minutes) for u in rows]
+    return [(s, s + timedelta(minutes=m)) for s, m in starts]
+
+
+def open_slots(db: Session, practice_id: str, practitioner_id: str, day: date, minutes: int | None = None,
+               include_urgent: bool = False, ignore_id: str | None = None) -> list[datetime]:
+    """Times a visit of this length can start (without ``minutes``, the doctor's own
+    visit length). Times kept for urgent visits are left out unless asked for.
+    ``ignore_id`` is a booking being moved, whose own time counts as free."""
     tz = ZoneInfo(get_settings().practice_timezone)
     schedules = _blocks(db, practice_id, practitioner_id, day)
     if not schedules or closed_reason(db, practice_id, practitioner_id, day):
@@ -136,7 +148,9 @@ def open_slots(db: Session, practice_id: str, practitioner_id: str, day: date) -
         Appointment.status.not_in(INACTIVE),
     )).all()
     taken = [(_aware(a.starts_at), _aware(a.starts_at) + timedelta(minutes=a.duration_minutes))
-             for a in booked]
+             for a in booked if a.id != ignore_id]
+    if not include_urgent:
+        taken += _kept_for_urgent(db, practitioner_id, day)
 
     now = datetime.now(timezone.utc)
     slots = []
@@ -144,8 +158,9 @@ def open_slots(db: Session, practice_id: str, practitioner_id: str, day: date) -
         t = datetime.combine(day, s.start_time, tzinfo=tz)
         end = datetime.combine(day, s.end_time, tzinfo=tz)
         step = timedelta(minutes=s.slot_minutes)
-        while t + step <= end:
-            start_utc, end_utc = t.astimezone(timezone.utc), (t + step).astimezone(timezone.utc)
+        length = timedelta(minutes=minutes) if minutes else step
+        while t + length <= end:
+            start_utc, end_utc = t.astimezone(timezone.utc), (t + length).astimezone(timezone.utc)
             clash = any(start_utc < b_end and end_utc > b_start for b_start, b_end in taken)
             if not clash and start_utc > now:
                 slots.append(start_utc)
@@ -153,5 +168,7 @@ def open_slots(db: Session, practice_id: str, practitioner_id: str, day: date) -
     return sorted(slots)
 
 
-def is_open(db: Session, practice_id: str, practitioner_id: str, starts_at: datetime) -> bool:
-    return _aware(starts_at) in open_slots(db, practice_id, practitioner_id, local_day(starts_at))
+def is_open(db: Session, practice_id: str, practitioner_id: str, starts_at: datetime, minutes: int | None = None,
+            ignore_id: str | None = None) -> bool:
+    return _aware(starts_at) in open_slots(db, practice_id, practitioner_id, local_day(starts_at), minutes,
+                                           ignore_id=ignore_id)

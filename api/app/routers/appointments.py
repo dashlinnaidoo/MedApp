@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit
+from .. import audit, visit_types
 from ..activity import visit_activity
 from ..calendar import calendar_url
 from ..db import get_db
@@ -98,7 +98,9 @@ def book(body: AppointmentIn, user: Staff, db: DB):
         raise HTTPException(409, f"{closed} Please choose another day or doctor.")
     fields = body.model_dump(exclude={"patient_id", "replaces_id"})
     if "duration_minutes" not in body.model_fields_set:
-        fields["duration_minutes"] = slot_length(db, user.practice_id, body.practitioner_id, body.starts_at)
+        fields["duration_minutes"] = (
+            visit_types.minutes_for(db, user.practice_id, body.consultation_type)
+            or slot_length(db, user.practice_id, body.practitioner_id, body.starts_at))
     replaces = None
     if body.replaces_id:
         replaces = _appt(db, user.practice_id, body.replaces_id)

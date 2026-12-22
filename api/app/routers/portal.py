@@ -16,7 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit
+from .. import audit, visit_types
 from .. import documents as docs
 from .. import results_catalogue as cat
 from ..billing import to_out
@@ -226,13 +226,17 @@ def book(body: PatientBookingIn, patient: Me, db: DB, source: BookingSource = Bo
         raise HTTPException(403, "You can only book for yourself or your dependants")
     if not body.practitioner_id:
         raise HTTPException(422, "Choose a doctor")
+    kind = visit_types.find(db, patient.practice_id, body.consultation_type)
+    if kind is not None and not kind.online:
+        raise HTTPException(409, "Please phone the practice to book this kind of visit.")
     reserve_calendar(db, body.practitioner_id)
-    if not is_open(db, patient.practice_id, body.practitioner_id, body.starts_at):
+    if not is_open(db, patient.practice_id, body.practitioner_id, body.starts_at,
+                   kind.minutes if kind else None):
         raise HTTPException(409, "That time is no longer available. Please pick another.")
     target = db.get(Patient, target_id)
     appt = create_appointment(db, patient.practice_id, target, starts_at=body.starts_at,
-                              duration_minutes=slot_length(db, patient.practice_id, body.practitioner_id,
-                                                           body.starts_at),
+                              duration_minutes=kind.minutes if kind else slot_length(
+                                  db, patient.practice_id, body.practitioner_id, body.starts_at),
                               consultation_type=body.consultation_type,
                               practitioner_id=body.practitioner_id, source=source)
     audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}",
@@ -334,11 +338,13 @@ def practitioners(patient: Me, db: DB):
 
 
 @router.get("/availability")
-def availability(practitioner_id: str, day: date, patient: Me, db: DB) -> list[str]:
+def availability(practitioner_id: str, day: date, patient: Me, db: DB,
+                 visit_type: str | None = None) -> list[str]:
     doc = db.get(StaffUser, practitioner_id)
     if doc is None or doc.practice_id != patient.practice_id:
         raise HTTPException(404, "Doctor not found")
-    return [s.isoformat() for s in open_slots(db, patient.practice_id, practitioner_id, day)]
+    minutes = visit_types.minutes_for(db, patient.practice_id, visit_type)
+    return [s.isoformat() for s in open_slots(db, patient.practice_id, practitioner_id, day, minutes)]
 
 
 @router.get("/availability/closed", response_model=ClosedOut)

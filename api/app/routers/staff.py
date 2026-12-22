@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit
+from .. import audit, visit_types
 from ..db import get_db
 from ..holidays import public_holidays
 from ..models import DayOff, Practice, PractitionerSchedule, Role, StaffDevice, StaffUser
@@ -284,9 +284,11 @@ def set_schedule(staff_id: str, blocks: list[ScheduleBlock], user: Staff, db: DB
 
 
 @router.get("/availability")
-def availability(practitioner_id: str, day: date, user: Staff, db: DB) -> list[str]:
+def availability(practitioner_id: str, day: date, user: Staff, db: DB,
+                 visit_type: str | None = None) -> list[str]:
     _get(db, user.practice_id, practitioner_id)
-    return [s.isoformat() for s in open_slots(db, user.practice_id, practitioner_id, day)]
+    return [s.isoformat() for s in open_slots(db, user.practice_id, practitioner_id, day,
+                                              visit_types.minutes_for(db, user.practice_id, visit_type))]
 
 
 @router.get("/availability/closed", response_model=ClosedOut)
