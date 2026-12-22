@@ -125,7 +125,10 @@ def test_claim_needs_verified_medical_aid_and_private_billing(client, db_session
 def test_calendar_link_and_week_and_day_reminders(client, db_session, practice, monkeypatch):
     h = setup_team(client, db_session, practice)
     me, ph = patient_token(client, practice, monkeypatch)
-    later = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+    # Noon in Johannesburg, so "20 hours later" is always tomorrow whatever time the tests run.
+    noon = (datetime.now(timezone.utc) + timedelta(days=1)).replace(hour=10, minute=0, second=0,
+                                                                microsecond=0)
+    later = (noon + timedelta(days=5)).isoformat()
     appt = client.post("/appointments", json={"patient_id": me["id"], "starts_at": later},
                        headers=h["desk"]).json()
     path = client.get("/portal/appointments", headers=ph).json()[0]["calendar_path"]
@@ -134,12 +137,12 @@ def test_calendar_link_and_week_and_day_reminders(client, db_session, practice, 
     assert client.get(f"/calendar/{appt['id']}.ics?t=wrong").status_code == 404
 
     db_session.query(OutboundMessage).delete()
-    assert send_reminders(db_session) == 1  # a week ahead
-    assert send_reminders(db_session) == 0
+    assert send_reminders(db_session, now=noon) == 1  # a week ahead
+    assert send_reminders(db_session, now=noon) == 0
     a = db_session.get(Appointment, appt["id"])
-    a.starts_at = datetime.now(timezone.utc) + timedelta(hours=20)
+    a.starts_at = noon + timedelta(hours=20)
     db_session.commit()
-    assert send_reminders(db_session) == 1  # the day before
+    assert send_reminders(db_session, now=noon) == 1  # the day before
     bodies = messages(db_session, me["id"])
     assert "next week" in bodies[0] and "tomorrow" in bodies[1]
     assert all("/calendar/" in b for b in bodies)
