@@ -6,7 +6,7 @@ to the patient with a plain-language message. Patients are told that results
 are ready, never the values themselves (spec section 4.7).
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -21,6 +21,7 @@ from ..models import DocumentKind, Patient, PatientResult, ResultKind, Role, Sta
 from ..notifications import send_to_patient
 from ..schemas import DocumentIn, DocumentRemoveIn, ResultIn, ResultOut, ResultReleaseIn
 from ..security import CLINICAL, current_user, require_roles
+from ..tasks import close_tasks, open_task
 from .patients import get_patient
 
 router = APIRouter(tags=["results"])
@@ -79,6 +80,10 @@ def _get(db: Session, user: StaffUser, result_id: str) -> PatientResult:
     return r
 
 
+def _close_review(db: Session, user: StaffUser, r: PatientResult, outcome: str) -> None:
+    close_tasks(db, user.practice_id, f"result_review:{r.id}", outcome=outcome, actor=user.id)
+
+
 @router.get("/results/catalogue")
 def catalogue(_: Annotated[StaffUser, Depends(current_user)]):
     """Dropdown options: lab panels with tests and ranges, labs, modalities, body regions."""
@@ -125,6 +130,14 @@ def add_result(patient_id: str, body: ResultIn, user: Clinician, db: DB):
         r.reviewed_by, r.reviewed_at = user.id, datetime.now(timezone.utc)
     db.add(r)
     db.flush()
+    if r.reviewed_at is None:
+        urgent = r.finding == "urgent"
+        open_task(db, user.practice_id, "result_review", f"Review {r.title} for {patient.first_name} "
+                  f"{patient.last_name}", role="doctor", dedupe_key=f"result_review:{r.id}",
+                  priority="urgent" if urgent else "normal", patient_id=patient.id, related=("result", r.id),
+                  due_at=r.created_at + timedelta(hours=2 if urgent else 48),
+                  link=f"/patients/{patient.id}#results",
+                  created_by=user.id)
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="create",
                  entity="result", entity_id=r.id,
                  detail={"kind": r.kind.value, "patient_id": patient.id})
@@ -169,6 +182,7 @@ def recent(user: Clinician, db: DB, limit: int = 30):
 def review(result_id: str, user: Doctor, db: DB):
     r = _get(db, user, result_id)
     r.reviewed_by, r.reviewed_at = user.id, datetime.now(timezone.utc)
+    _close_review(db, user, r, "Reviewed")
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="review",
                  entity="result", entity_id=r.id)
     db.commit()
@@ -182,6 +196,7 @@ def release(result_id: str, body: ResultReleaseIn, user: Doctor, db: DB):
     now = datetime.now(timezone.utc)
     if r.reviewed_at is None:
         r.reviewed_by, r.reviewed_at = user.id, now
+        _close_review(db, user, r, "Reviewed and shared with the patient")
     first_release = r.released_at is None
     r.released_at, r.patient_flag, r.patient_note = now, body.patient_flag, body.patient_note.strip()
     patient = db.get(Patient, r.patient_id)
@@ -203,6 +218,7 @@ def remove(result_id: str, body: DocumentRemoveIn, user: Clinician, db: DB):
     """Hide a result captured in error. It is kept, with the reason."""
     r = _get(db, user, result_id)
     r.removed_at, r.removed_reason = datetime.now(timezone.utc), body.reason
+    _close_review(db, user, r, "The result was removed")
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="remove",
                  entity="result", entity_id=r.id, detail={"reason": body.reason})
     db.commit()

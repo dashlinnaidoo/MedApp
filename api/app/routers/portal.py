@@ -69,6 +69,7 @@ from ..schemas import (
     TokenOut,
 )
 from ..services import day_bounds, ensure_number_free, estimate_wait, reserve_calendar, waiting_queue
+from ..tasks import close_for_visit
 from .appointments import create_appointment
 from .documents import file_response
 from .patients import apply_changes
@@ -248,6 +249,7 @@ def cancel(appointment_id: str, patient: Me, db: DB):
     if appt.status not in (AppointmentStatus.booked, AppointmentStatus.confirmed):
         raise HTTPException(409, "This appointment can no longer be cancelled online")
     appt.status = AppointmentStatus.cancelled
+    close_for_visit(db, appt, "The patient cancelled the booking", f"patient:{patient.id}")
     audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}",
                  action="cancel", entity="appointment", entity_id=appt.id)
     db.commit()

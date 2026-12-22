@@ -13,7 +13,7 @@ key. Neither function commits; the caller does, with the change that caused it.
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import case, or_, select, true, update
 from sqlalchemy.dialects import postgresql, sqlite
@@ -21,9 +21,21 @@ from sqlalchemy.orm import Session
 
 from . import audit
 from .after_commit import after_commit
-from .models import Practice, Role, StaffUser, Task, TaskEvent
+from .models import (
+    Appointment,
+    AppointmentStatus,
+    BookingSource,
+    Patient,
+    Practice,
+    Role,
+    StaffUser,
+    Task,
+    TaskEvent,
+)
 from .notifications import notify_staff
 from .realtime import hub
+from .scheduling import UPCOMING, bookings_to_move
+from .services import WAITING, day_bounds, local_when
 
 OPEN = ("open", "in_progress")
 PRIORITIES = ("urgent", "high", "normal", "low")
@@ -385,5 +397,101 @@ def escalate_overdue(db: Session, now: datetime | None = None) -> int:
         for tasks in moved.values():
             _tell(db, tasks, "Overdue")
             total += len(tasks)
+        db.commit()
+    return total
+
+
+# --- tasks that open themselves ---------------------------------------------
+
+SWEPT = ("move_booking", "verify_aid")
+
+
+def close_for_visit(db: Session, appt: Appointment, outcome: str, actor: str) -> None:
+    """The booking was moved or cancelled, so nothing is left to do about it."""
+    for kind in SWEPT:
+        close_tasks(db, appt.practice_id, f"{kind}:{appt.id}", outcome=outcome, actor=actor)
+
+
+def close_verify_aid(db: Session, patient: Patient, actor: str) -> None:
+    """The medical aid was checked, which covers every visit the patient has booked."""
+    for t in open_tasks_for(db, patient.practice_id, patient_id=patient.id):
+        if t.kind == "verify_aid" and t.dedupe_key:
+            close_tasks(db, patient.practice_id, t.dedupe_key, outcome="Medical aid verified", actor=actor)
+
+
+def _visits_to_verify(db: Session, practice_id: str, now: datetime) -> list[Appointment]:
+    return list(
+        db.scalars(
+            select(Appointment)
+            .join(Patient)
+            .where(
+                Appointment.practice_id == practice_id,
+                Appointment.starts_at >= now - timedelta(hours=12),
+                Appointment.starts_at <= now + timedelta(days=7),
+                Appointment.status.in_((*UPCOMING, *WAITING, AppointmentStatus.with_doctor)),
+                Patient.medical_aid_verified_at.is_(None),
+                Patient.medical_aid_number.is_not(None),
+                Patient.medical_aid_number != "",
+            )
+        )
+    )
+
+
+def _due_for_verifying(a: Appointment) -> datetime:
+    """By the time the visit starts. A walk-in is already here, so by the end of the day."""
+    return day_bounds(a.starts_at)[1] if a.source == BookingSource.walk_in else a.starts_at
+
+
+def sweep_tasks(db: Session, now: datetime | None = None) -> int:
+    """Open tasks for bookings to move and medical aids to verify, and close the
+    ones that sorted themselves out (the doctor's day off was deleted, the visit
+    has passed). A task somebody cancelled stays cancelled. Commits practice by
+    practice, and returns how many tasks it opened or closed."""
+    now = now or datetime.now(timezone.utc)
+    total = 0
+    for practice_id in db.scalars(select(Practice.id)).all():
+        wanted: dict[str, dict] = {}
+        for a in bookings_to_move(db, practice_id, now=now):
+            wanted[f"move_booking:{a.id}"] = {
+                "kind": "move_booking",
+                "title": f"Move {a.patient_name}'s booking on {local_when(a.starts_at)}",
+                "detail": f"{a.practitioner_name or 'The practice'} isn't available at that time any more.",
+                "due_at": a.starts_at - timedelta(days=1),
+                "priority": "high" if a.starts_at < now + timedelta(days=2) else "normal",
+                "link": "/reception",
+                "appt": a,
+            }
+        for a in _visits_to_verify(db, practice_id, now):
+            wanted[f"verify_aid:{a.id}"] = {
+                "kind": "verify_aid",
+                "title": f"Check {a.patient_name}'s medical aid before {local_when(a.starts_at)}",
+                "due_at": _due_for_verifying(a),
+                "link": f"/patients/{a.patient_id}#medical-aid",
+                "appt": a,
+            }
+        rows = db.execute(
+            select(Task.dedupe_key, Task.status).where(
+                Task.practice_id == practice_id, Task.kind.in_(SWEPT), Task.dedupe_key.is_not(None)
+            )
+        ).all()
+        already = {key for key, status in rows if status in OPEN}
+        dismissed = {key for key, status in rows if status == "cancelled"}
+        for key, w in wanted.items():
+            if key not in already and key not in dismissed:
+                a = w.pop("appt")
+                open_task(
+                    db,
+                    practice_id,
+                    w.pop("kind"),
+                    w.pop("title"),
+                    role="receptionist",
+                    dedupe_key=key,
+                    patient_id=a.patient_id,
+                    appointment_id=a.id,
+                    **w,
+                )
+                total += 1
+        for key in already - wanted.keys():
+            total += close_tasks(db, practice_id, key, outcome="No longer needed")
         db.commit()
     return total

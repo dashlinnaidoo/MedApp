@@ -32,6 +32,7 @@ from ..services import (
     reserve_patient,
     waiting_queue,
 )
+from ..tasks import close_for_visit
 from .patients import get_patient
 
 router = APIRouter(prefix="/appointments", tags=["appointments"])
@@ -107,6 +108,7 @@ def book(body: AppointmentIn, user: Staff, db: DB):
                      entity_id=replaces.id, detail={"from": replaces.status.value, "to": "cancelled",
                                                     "reason": "Rescheduled", "moved_to": appt.id})
         replaces.status = AppointmentStatus.cancelled
+        close_for_visit(db, replaces, "The booking was moved", user.id)
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="create",
                  entity="appointment", entity_id=appt.id)
     db.commit()
@@ -169,6 +171,8 @@ def set_status(appointment_id: str, body: StatusIn, user: Staff, db: DB):
         # Moving a booking already sends the new time, so only a real cancellation does this.
         send_to_patient(db, appt.patient, f"Your appointment on {local_when(appt.starts_at)} has been "
                                           "cancelled. Call the practice or use the app to book another time.")
+    if body.status == AppointmentStatus.cancelled:
+        close_for_visit(db, appt, "The booking was cancelled", user.id)
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="status",
                  entity="appointment", entity_id=appt.id,
                  detail={"from": old.value, "to": body.status.value,

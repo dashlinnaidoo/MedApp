@@ -71,11 +71,12 @@ def why_no_times(db: Session, practice_id: str, practitioner_id: str, day: date)
     return f"{doc.full_name if doc else 'The doctor'} doesn't work on {DAY_NAMES[day.weekday()]}."
 
 
-def bookings_to_move(db: Session, practice_id: str, practitioner_id: str | None = None) -> list[Appointment]:
+def bookings_to_move(db: Session, practice_id: str, practitioner_id: str | None = None,
+                     now: datetime | None = None) -> list[Appointment]:
     """Patients still booked at a time the doctor has since closed."""
     stmt = select(Appointment).where(
         Appointment.practice_id == practice_id, Appointment.status.in_(UPCOMING),
-        Appointment.starts_at > datetime.now(timezone.utc)).order_by(Appointment.starts_at)
+        Appointment.starts_at > (now or datetime.now(timezone.utc))).order_by(Appointment.starts_at)
     if practitioner_id:
         stmt = stmt.where(Appointment.practitioner_id == practitioner_id)
     return [a for a in db.scalars(stmt) if must_move(db, a)]

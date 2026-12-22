@@ -5,6 +5,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
+from . import jobs
 from .config import get_settings
 from .db import engine, prepare_sqlite
 from .errors import validation_handler
@@ -37,7 +38,10 @@ async def lifespan(_: FastAPI):
     # databases are managed by Alembic migrations: `alembic upgrade head`.
     if engine.url.get_backend_name() == "sqlite":
         prepare_sqlite()
+    stop_jobs = jobs.start_thread() if get_settings().run_jobs else None
     yield
+    if stop_jobs:
+        stop_jobs()
 
 
 app = FastAPI(
