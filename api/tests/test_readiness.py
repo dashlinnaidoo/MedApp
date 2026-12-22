@@ -290,7 +290,7 @@ def test_cancelled_moved_dismissed_and_finished_visits(client, db_session, visit
     t = ready_tasks(db_session)[1]
     client.post(f"/tasks/{t.id}/cancel", json={"outcome": "Phoned her"}, headers=team["desk"])
     assert run(db_session, NOW) == 0
-    db_session.delete(ready_tasks(db_session)[1])
+    ready_tasks(db_session)[1].status = "done"
     db_session.commit()
     run(db_session, NOW)
     visit.status = AppointmentStatus.completed

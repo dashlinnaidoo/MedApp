@@ -6,13 +6,17 @@ import {
 import { showNotification } from "../notifications";
 import { CardScanButton, DocCard, KIND, KINDS, ScanForm, uploadDoc, type Doc, type DocKind } from "../documents";
 import { DEPENDANT_CODES, MEDICAL_AID_SCHEMES, PATIENT_VISIT_TYPES } from "../options";
-import { Button, Field, Header, Pick, Section, StatusPill, c, s } from "../ui";
+import { Button, Field, Header, Pick, Section, c, s } from "../ui";
+import { aboutType } from "../beforeVisit";
+import { JoinWaitlist, MoveVisit, MyWaitlist, UpcomingVisits, useVisitTypes } from "./BeforeVisit";
 import Messages from "./Messages";
+import Prepare from "./Prepare";
 
 type Me = Patient & { mobile_number: string | null; email: string | null; contact_channel: string;
   medical_aid_plan: string | null; dependant_code: string | null };
 type Practitioner = { id: string; full_name: string };
-type View_ = "home" | "book" | "details" | "details-scan" | "documents" | "results" | "visits" | "messages";
+type View_ = "home" | "book" | "details" | "details-scan" | "documents" | "results" | "visits" | "messages"
+  | "prepare" | "move";
 
 const IN_PROGRESS = ["checked_in", "with_nurse", "ready_for_doctor", "with_doctor"];
 const dayOf = (iso: string | Date) => new Date(iso).toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
@@ -39,7 +43,8 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
   const [withAid, setWithAid] = useState(0);
   const [view, setView] = useState<View_>("home");
   const [refreshing, setRefreshing] = useState(false);
-  const [confirming, setConfirming] = useState<string | null>(null);
+  // The visit being prepared or moved.
+  const [appt, setAppt] = useState<Appointment | null>(null);
   const [error, setError] = useState("");
   const lastCall = useRef<Record<string, string>>({});
 
@@ -92,6 +97,8 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
   }
 
   if (view === "book") return <Book token={token} people={people} onDone={() => { setView("home"); load(); }} />;
+  if (view === "prepare" && appt) return <Prepare appointmentId={appt.id} token={token} onDone={() => { setView("home"); load(); }} />;
+  if (view === "move" && appt) return <MoveVisit appt={appt} token={token} onDone={() => { setView("home"); load(); }} />;
   if (view === "messages") return <Messages token={token} onOpen={setView} onDone={() => setView("home")} />;
   if (view === "results") return <Results token={token} onDone={() => setView("home")} />;
   if (view === "visits") return <Visits token={token} onDone={() => setView("home")} />;
@@ -147,30 +154,9 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
       <Button title="Scan my medical aid card" variant="secondary" onPress={() => setView("details-scan")} />
 
       {upcoming.length > 0 && <Text style={s.h2}>Upcoming</Text>}
-      {upcoming.map((a) => (
-        <View key={a.id} style={[s.listItem, { borderLeftColor: c.primary }]}>
-          <Text style={s.bold}>{when(a.starts_at)}</Text>
-          <Text style={s.muted}>{a.consultation_type}{family.length ? `, for ${nameOf(a.patient_id)}` : ""}</Text>
-          <View style={[s.row, { justifyContent: "space-between", marginTop: 6 }]}>
-            <StatusPill status={a.status} />
-            {["booked", "confirmed"].includes(a.status) && confirming !== a.id && (
-              <Pressable accessibilityRole="button" onPress={() => { setError(""); setConfirming(a.id); }}>
-                <Text style={[s.bold, { color: c.alert }]}>Cancel</Text>
-              </Pressable>
-            )}
-          </View>
-          {confirming === a.id && (
-            <View style={{ gap: 8, marginTop: 8 }}>
-              <Text style={s.bold}>Cancel this appointment?</Text>
-              <Button title="Yes, cancel it" variant="danger" onPress={async () => {
-                try { await api(`/portal/appointments/${a.id}/cancel`, { method: "POST" }, token); setConfirming(null); load(); }
-                catch (e) { setError((e as Error).message); }
-              }} />
-              <Button title="No, keep it" variant="quiet" onPress={() => setConfirming(null)} />
-            </View>
-          )}
-        </View>
-      ))}
+      <UpcomingVisits visits={upcoming} nameOf={(id) => (family.length ? nameOf(id) : "")} token={token} onChanged={load}
+        onPrepare={(a) => { setAppt(a); setView("prepare"); }} onMove={(a) => { setAppt(a); setView("move"); }} />
+      <MyWaitlist token={token} onBooked={load} />
 
       {!!error && <Text style={s.error}>{error}</Text>}
 
@@ -314,7 +300,11 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
   const [day, setDay] = useState(nextDays(2)[1]);
   const [slots, setSlots] = useState<string[] | null>(null);
   const [closed, setClosed] = useState("");
-  const [visitType, setVisitType] = useState(PATIENT_VISIT_TYPES[0]);
+  const types = useVisitTypes(token, PATIENT_VISIT_TYPES);
+  const [chosen, setVisitType] = useState("");
+  const type = types.find((t) => t.name === chosen) ?? types[0];
+  const visitType = type.name;
+  const [tries, setTries] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const [booked, setBooked] = useState<Appointment | null>(null);
   const [error, setError] = useState("");
@@ -328,15 +318,15 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
 
   useEffect(() => {
     if (!doctorId) return;
-    setSlots(null);
-    api<string[]>(`/portal/availability?practitioner_id=${doctorId}&day=${isoDay(day)}`, {}, token)
-      .then(setSlots).catch(() => setSlots([]));
-    setClosed("");
+    setSlots(null); setPicked(null);
     let current = true;
+    api<string[]>(`/portal/availability?practitioner_id=${doctorId}&day=${isoDay(day)}&visit_type=${encodeURIComponent(visitType)}`, {}, token)
+      .then((r) => { if (current) setSlots(r); }).catch(() => { if (current) setSlots([]); });
+    setClosed("");
     api<{ reason: string | null }>(`/portal/availability/closed?practitioner_id=${doctorId}&day=${isoDay(day)}`, {}, token)
       .then((r) => { if (current) setClosed(r.reason ?? ""); }).catch(() => {});
     return () => { current = false; };
-  }, [doctorId, day, token]);
+  }, [doctorId, day, token, visitType, tries]);
 
   async function book(slot: string) {
     setError("");
@@ -344,12 +334,13 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
       setBooked(await api<Appointment>("/portal/appointments?source=patient_app", {
         method: "POST",
         body: JSON.stringify({ starts_at: slot, practitioner_id: doctorId, for_patient_id: forId,
-          consultation_type: visitType || PATIENT_VISIT_TYPES[0] }),
+          consultation_type: visitType }),
       }, token));
       setPicked(null);
     } catch (e) {
       setError((e as Error).message);
       setPicked(null);
+      setTries((n) => n + 1);
     }
   }
 
@@ -393,7 +384,8 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
           <Chips items={people} value={forId} onPick={setForId} text={(p) => p.first_name} />
         </>
       )}
-      <Pick label="What is the visit for?" options={PATIENT_VISIT_TYPES} value={visitType} onChange={setVisitType} />
+      <Pick label="What is the visit for?" options={types.map((t) => t.name)} value={visitType} onChange={setVisitType} />
+      {!!aboutType(type) && <Text style={s.muted}>{aboutType(type)}</Text>}
       <Text style={s.label}>Doctor</Text>
       <Chips items={doctors} value={doctorId} onPick={setDoctorId} text={(d) => d.full_name} />
       <Text style={s.label}>Day</Text>
@@ -424,12 +416,13 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
       {picked && (
         <Section>
           <Text style={s.body}>Book {who && people.length > 1 && who.id !== people[0].id ? who.first_name : "yourself"}
-            {doctor ? ` with ${doctor.full_name}` : ""} on {when(picked)} for {(visitType || PATIENT_VISIT_TYPES[0]).toLowerCase()}?</Text>
+            {doctor ? ` with ${doctor.full_name}` : ""} on {when(picked)} for {visitType.toLowerCase()}?</Text>
           <Button title="Yes, book it" onPress={() => book(picked)} />
           <Button title="Choose another time" variant="quiet" onPress={() => setPicked(null)} />
         </Section>
       )}
       {!!error && <Text style={s.error}>{error}</Text>}
+      <JoinWaitlist token={token} patientId={forId} doctorId={doctorId} doctorName={doctor?.full_name} visitType={visitType} />
       <Button title="Back" variant="quiet" onPress={onDone} />
     </ScrollView>
   );

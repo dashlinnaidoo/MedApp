@@ -72,8 +72,8 @@ const MESSAGE_OPENS: Record<string, { tab: "home" | "results"; text: string }> =
   results: { tab: "results", text: "See my results" },
   visit_summary: { tab: "home", text: "See my visit summary" },
   appointment: { tab: "home", text: "See my visits" },
-  prepare: { tab: "home", text: "See my visits" },
-  waitlist: { tab: "home", text: "See my visits" },
+  prepare: { tab: "home", text: "Get ready here" },
+  waitlist: { tab: "home", text: "See the open time" },
 };
 
 function Messages({ token, onOpen }: { token: string; onOpen: (tab: "home" | "results") => void }) {
