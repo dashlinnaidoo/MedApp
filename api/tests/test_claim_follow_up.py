@@ -161,9 +161,9 @@ def test_how_to_claim_from_a_scheme(client, db_session, practice, h):
     c = claim_of(client, h, visit(db_session, practice))
     assert c["how_to_claim"] == ""
     body = {"scheme": "Bonitas", "how_to_claim": "Use the provider website."}
-    assert client.put("/scheme-rules", json=body, headers=h["desk"]).status_code == 403
+    assert client.put("/scheme-rules/claiming", json=body, headers=h["desk"]).status_code == 403
     for text in ("Use the provider website.", "Email it to claims."):
-        r = client.put("/scheme-rules", json={**body, "how_to_claim": text}, headers=h["bill"])
+        r = client.put("/scheme-rules/claiming", json={**body, "how_to_claim": text}, headers=h["bill"])
         assert r.status_code == 200, r.text
         assert client.get(f"/claims/{c['id']}", headers=h["desk"]).json()["how_to_claim"] == text
 

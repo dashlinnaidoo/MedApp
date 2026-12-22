@@ -7,6 +7,7 @@ import Choice from "../Choice";
 import PrepSteps from "../PrepSteps";
 import { ComingUp, MyWaitlist, aboutType, useVisitTypes } from "../PortalBookings";
 import { JoinWaitlist } from "../WaitingList";
+import PortalMessages, { useUnreadMessages } from "./Conversations";
 import {
   API_URL, ApiError, FLAG_TEXT, PRACTICE_ID, TIME_ZONE, api, apiBlob, formatDate, formatTime, formatWhen, rands, rangeText,
   type Appointment, type Invoice, type Patient, type PortalMessage, type PortalResult, type PortalVisit, type Practitioner,
@@ -41,6 +42,8 @@ export default function Portal() {
   const [token, setTok] = useState<string | null>(null);
   const [tab, setTab] = useState<"home" | "book" | "messages" | "results" | "documents" | "details">("home");
 
+  const unread = useUnreadMessages(token, tab);
+
   useEffect(() => { setTok(sessionStorage.getItem(KEY)); }, []);
   const signOut = () => { sessionStorage.removeItem(KEY); setTok(null); };
 
@@ -54,12 +57,12 @@ export default function Portal() {
       </div>
       <div className="chips" role="tablist" style={{ marginBottom: "1.25rem" }}>
         {([["home", "My visits"], ["book", "Book a visit"], ["messages", "Messages"], ["results", "My results"], ["documents", "My documents"], ["details", "My details"]] as const).map(([k, t]) => (
-          <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{t}</button>
+          <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{t}{k === "messages" && unread > 0 && ` (${unread} new)`}</button>
         ))}
       </div>
       {tab === "home" && <Home token={token} onExpired={signOut} onBook={() => setTab("book")} />}
       {tab === "book" && <Book token={token} onBooked={() => setTab("home")} />}
-      {tab === "messages" && <Messages token={token} onOpen={setTab} />}
+      {tab === "messages" && <PortalMessages token={token} onOpen={setTab} notices={<Messages token={token} onOpen={setTab} />} />}
       {tab === "results" && <MyResults token={token} />}
       {tab === "documents" && <MyDocuments token={token} />}
       {tab === "details" && <Details token={token} />}
@@ -81,15 +84,15 @@ function Messages({ token, onOpen }: { token: string; onOpen: (tab: "home" | "re
   const [error, setError] = useState("");
   useEffect(() => {
     api<PortalMessage[]>("/portal/notifications", {}, token).then(setMessages)
-      .catch(() => setError("We couldn't load your messages. Check your internet connection and try again."));
+      .catch(() => setError("We couldn't load your notices. Check your internet connection and try again."));
   }, [token]);
   const many = new Set((messages ?? []).map((m) => m.patient_id)).size > 1;
   return (
     <section className="card">
-      <h2>Messages from the practice</h2>
+      <h2>Notices from the practice</h2>
       {error && <p className="alert" role="alert">{error}</p>}
       {!messages && !error && <p className="muted">Loading…</p>}
-      {messages?.length === 0 && <p className="muted">No messages yet. Reminders and news about your visits appear here.</p>}
+      {messages?.length === 0 && <p className="muted">No notices yet. Reminders and news about your visits appear here.</p>}
       {messages?.map((m) => {
         const opens = MESSAGE_OPENS[m.data.type ?? ""];
         return (

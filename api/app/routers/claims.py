@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from .. import audit, claims
+from .. import audit, claims, readiness
 from ..billing import aid_paid_cents, receipt, service_date, total_cents
 from ..claim_schemas import (
     BenefitCheckIn,
@@ -284,7 +284,7 @@ def settle(claim_id: str, body: ClaimSettleIn, user: BillingStaff, db: DB):
         return _detail(db, c)
 
 
-@router.put("/scheme-rules", response_model=SchemeRuleOut)
+@router.put("/scheme-rules/claiming", response_model=SchemeRuleOut)
 def save_scheme_rule(body: SchemeRuleIn, user: BillingStaff, db: DB):
     """How this practice claims from a scheme. Staff see it beside the claim."""
     scheme = body.scheme.strip()
@@ -332,7 +332,11 @@ def record_benefit_check(patient_id: str, body: BenefitCheckIn, user: Cashier, d
         if a is None or a.practice_id != user.practice_id or a.patient_id != p.id:
             raise HTTPException(404, "Appointment not found")
     with _saving(db):
-        return claims.record_benefit_check(db, p, user, **body.model_dump())
+        check = claims.record_benefit_check(db, p, user, **body.model_dump())
+        db.flush()
+        # The check may be what a coming visit was waiting for.
+        readiness.refresh_patient(db, p, user.id)
+        return check
 
 
 # --- receipts ---------------------------------------------------------------------

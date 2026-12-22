@@ -303,3 +303,45 @@ button.urgent { border-color: var(--waiting); color: var(--waiting); }
 @media (min-width: 1000px) { .ready-items { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2rem; } }
 .costs { margin-top: 0.5rem; }
 .costs li { display: flex; justify-content: space-between; gap: 1rem; }
+/* Messages between patients and the practice. */
+.inbox { display: grid; grid-template-columns: minmax(280px, 380px) 1fr; gap: 1rem; align-items: start; }
+.inbox > * { min-width: 0; }
+.inbox .card { margin-bottom: 0; }
+.inbox .list { padding: 0; overflow: hidden; max-height: calc(100vh - 250px); min-height: 320px; overflow-y: auto; }
+.inbox .list > p { padding: 1rem 1.25rem; margin: 0; }
+@media (max-width: 1000px) {
+  .inbox { grid-template-columns: 1fr; }
+  .inbox.showing > .list { display: none; }
+  .inbox .list { max-height: none; }
+}
+@media (min-width: 1001px) { .inbox .only-narrow { display: none; } }
+button.chat-row { display: grid; gap: 0.15rem; width: 100%; text-align: left; background: none; color: var(--ink); font-weight: 400;
+  border-top: 1px solid var(--line); border-radius: 0; padding: 0.75rem 1rem; box-shadow: inset 4px 0 0 transparent; }
+button.chat-row:first-of-type { border-top: 0; }
+button.chat-row:hover { background: var(--primary-tint); }
+button.chat-row:focus-visible { outline-offset: -3px; }
+button.chat-row[aria-current="true"] { background: var(--primary-tint); box-shadow: inset 4px 0 0 var(--primary); }
+button.chat-row.urgent { box-shadow: inset 4px 0 0 var(--alert); }
+.chat-row .top { display: flex; gap: 0.5rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.chat-row .preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill.s-new { background: var(--primary); color: #fff; }
+.pill.s-urgent { background: var(--alert); color: #fff; }
+.chat-log { display: flex; flex-direction: column; gap: 0.6rem; max-height: 52vh; min-height: 160px; overflow-y: auto; padding: 1rem;
+  background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); }
+.chat-day { align-self: center; margin: 0.25rem 0; color: var(--muted); font-size: 0.88rem; font-weight: 700; }
+.bubble { max-width: min(85%, 60ch); padding: 0.6rem 0.85rem; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.bubble.mine { align-self: flex-end; background: var(--primary-tint); border-color: #BFDDE5; }
+.bubble.theirs { align-self: flex-start; }
+.bubble.auto { border-style: dashed; border-color: var(--field-line); }
+.bubble.emergency { background: var(--alert-tint); border: 2px solid var(--alert); color: var(--alert); font-weight: 700; }
+.bubble.emergency a { color: inherit; }
+.bubble .from { margin: 0 0 0.15rem; font-size: 0.85rem; font-weight: 700; color: var(--muted); }
+.bubble.emergency .from { color: var(--alert); }
+.bubble .text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble button { margin-top: 0.6rem; }
+.chat-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.5rem 1rem; margin: 0.5rem 0 1rem; }
+.chat-tools label { margin-top: 0; font-size: 0.92rem; }
+.price-list { border: 0; padding: 0; margin: 1rem 0; }
+.price-list legend { font-weight: 700; padding: 0; margin-bottom: 0.3rem; }
+.price-list label { font-weight: 400; margin: 0; padding: 0.35rem 0; }
+.price-list input { width: auto; min-height: 0; margin-right: 0.5rem; }

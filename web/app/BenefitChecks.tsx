@@ -52,7 +52,7 @@ export default function BenefitChecks({ patientId, onSaved }: { patientId: strin
   const last = rows?.[0];
   const expired = last?.valid_until && last.valid_until < practiceDay();
   return (
-    <div>
+    <div id="benefits">
       <h3>Benefits</h3>
       {rows?.length === 0 && !form && <p className="muted">Not checked yet, so what the patient pays isn&apos;t known.</p>}
       {last && !form && (

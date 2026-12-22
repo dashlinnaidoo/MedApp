@@ -29,7 +29,11 @@ def demo_claims(db: Session, *, doctor: StaffUser, billing: StaffUser, sarah: Pa
         ("Karoo Medical Scheme", "Email the claim form as a PDF. They answer by email with a reference."),
         ("Protea Health", "Phone first for an authorisation number, then use their provider website."),
     ):
-        db.add(SchemeRule(practice_id=pid, scheme=scheme, how_to_claim=how, required_documents=[], authorisation_note=""))
+        rule = db.query(SchemeRule).filter_by(practice_id=pid, scheme=scheme).first()
+        if rule is None:
+            rule = SchemeRule(practice_id=pid, scheme=scheme, required_documents=[], authorisation_note="")
+            db.add(rule)
+        rule.how_to_claim = how
     db.add(BenefitCheck(practice_id=pid, patient_id=sarah.id, membership_status="active", covers_cents=40000,
                         copay_cents=5000, benefits="4 GP visits left this year", checked_via="Phone", reference="Call 88213",
                         valid_until=date(today.year, 12, 31), checked_by_name="Thandi Mokoena", checked_at=moment(1)))

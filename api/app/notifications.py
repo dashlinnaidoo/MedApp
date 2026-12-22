@@ -34,6 +34,7 @@ from .models import ContactChannel, OutboundMessage, Patient, PatientDevice, Sta
 
 log = logging.getLogger(__name__)
 SIGN_IN_CODE = "Sign-in code"  # title of messages that must never be shown again
+NEW_MESSAGE = "New message"  # title of the notice about a conversation, which patients read there
 EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
 EXPO_BATCH = 100
 _senders = ThreadPoolExecutor(max_workers=4, thread_name_prefix="push")

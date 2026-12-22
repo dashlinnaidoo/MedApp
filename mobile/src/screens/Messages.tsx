@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Linking, RefreshControl, ScrollView, Text, View } from "react-native";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { ActivityIndicator, Linking, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { api, shortWhen, type PortalMessage } from "../api";
 import { Button, Header, c, s } from "../ui";
+import { Ask, ConversationList, OFFLINE, Thread, openConversation, type AnswerView, type ConversationDetail } from "./Conversations";
 
 /** The screens a message can open, by what it is about. */
-export type MessageView = "results" | "visits" | "home";
+export type MessageView = "results" | "visits" | "home" | AnswerView;
 const OPENS: Record<string, { view: MessageView; title: string }> = {
   results: { view: "results", title: "See my results" },
   visit_summary: { view: "visits", title: "See my visit summary" },
@@ -13,9 +14,43 @@ const OPENS: Record<string, { view: MessageView; title: string }> = {
   waitlist: { view: "home", title: "See the open time" },
 };
 
+/** Everything between this family and the practice: conversations, and the notices it sent.
+ *  ``tapped`` is the conversation whose notification was tapped. */
+export default function Messages({ token, tapped, onOpen, onDone }: {
+  token: string; tapped: { id: string } | null; onOpen: (view: MessageView) => void; onDone: () => void;
+}) {
+  const [part, setPart] = useState<"chats" | "notices">("chats");
+  const [open, setOpen] = useState<ConversationDetail | "new" | null>(null);
+  const [error, setError] = useState("");
+  const show = useCallback(async (id: string) => {
+    setError("");
+    try { setOpen(await openConversation(id, token)); setPart("chats"); }
+    catch (e) {
+      setError((e as { status?: number }).status === 404 ? "That conversation isn't here any more." : OFFLINE);
+    }
+  }, [token]);
+  useEffect(() => { if (tapped) show(tapped.id); }, [tapped, show]);
+
+  if (open === "new") return <Ask token={token} onAsked={setOpen} onBack={() => setOpen(null)} />;
+  if (open) return <Thread key={open.id} token={token} first={open} onView={onOpen} onBack={() => setOpen(null)} />;
+  const tabs = (
+    <View style={s.row} accessibilityRole="tablist">
+      {([["chats", "Conversations"], ["notices", "Notices"]] as const).map(([k, text]) => (
+        <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: part === k }}
+          onPress={() => setPart(k)} style={[s.chip, part === k && s.chipOn]}>
+          <Text style={[s.bold, part === k && { color: "#fff" }]}>{text}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+  return part === "notices"
+    ? <Notices token={token} tabs={tabs} onOpen={onOpen} onDone={onDone} />
+    : <ConversationList token={token} tabs={tabs} error={error} onOpen={show} onAsk={() => setOpen("new")} onDone={onDone} />;
+}
+
 /** Everything the practice sent this family, even when the notification was missed. */
-export default function Messages({ token, onOpen, onDone }: {
-  token: string; onOpen: (view: MessageView) => void; onDone: () => void;
+function Notices({ token, tabs, onOpen, onDone }: {
+  token: string; tabs: ReactNode; onOpen: (view: MessageView) => void; onDone: () => void;
 }) {
   const [messages, setMessages] = useState<PortalMessage[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -32,9 +67,10 @@ export default function Messages({ token, onOpen, onDone }: {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => {
         setRefreshing(true); await load(); setRefreshing(false); }} />}>
       <Header title="Messages" subtitle="Reminders and news from your practice." />
+      {tabs}
       {!!error && <Text style={s.error}>{error}</Text>}
       {messages === null && !error && <ActivityIndicator color={c.primary} />}
-      {messages?.length === 0 && <Text style={s.muted}>No messages yet.</Text>}
+      {messages?.length === 0 && <Text style={s.muted}>No notices yet.</Text>}
       {messages?.map((m) => {
         const opens = OPENS[m.data.type ?? ""];
         return (

@@ -18,10 +18,12 @@ from .routers import (
     checkin,
     claims,
     consultations,
+    conversations,
     documents,
     messages,
     patients,
     portal,
+    practice_answers,
     prepare,
     readiness,
     results,
@@ -68,8 +70,10 @@ app.add_middleware(
 )
 
 for r in (auth, staff, patients, appointments, checkin, consultations, billing, documents, results, signup,
-          portal, visits, tasks, messages, claims, booking_setup, waitlist, prepare, readiness):
+          portal, visits, tasks, messages, claims, booking_setup, waitlist, prepare, readiness, conversations,
+          practice_answers):
     app.include_router(r.router)
+app.include_router(conversations.portal_router)
 
 
 @app.get("/health", tags=["ops"])

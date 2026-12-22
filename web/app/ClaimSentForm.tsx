@@ -101,7 +101,7 @@ function HowToClaim({ c, role, onSaved }: { c: ClaimDetail; role: Role; onSaved:
   const mayEdit = ["billing_admin", "practice_manager", "system_admin"].includes(role) && !!c.scheme;
   async function save() {
     try {
-      await api("/scheme-rules", { method: "PUT", body: JSON.stringify({ scheme: c.scheme, how_to_claim: text }) });
+      await api("/scheme-rules/claiming", { method: "PUT", body: JSON.stringify({ scheme: c.scheme, how_to_claim: text }) });
       setText(null); onSaved();
     } catch (e) { setError((e as Error).message); }
   }

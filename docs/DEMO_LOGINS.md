@@ -9,12 +9,12 @@ Password for every staff account: `1234`
 
 | Role | Email | Name | What to try |
 |---|---|---|---|
-| Reception | reception@demo.test | Thandi Mokoena | *Today*: check in Lily or Pieter, mark a no-show. *Book a visit* for a walk-in. *Patients*: register a patient with no phone, or a child under a parent. Open the *Check-in kiosk*. *Tasks*: move Nomsa's booking, check Joseph's medical aid, print Pieter's message. |
+| Reception | reception@demo.test | Thandi Mokoena | *Today*: check in Lily or Pieter, mark a no-show. *Book a visit* for a walk-in. *Patients*: register a patient with no phone, or a child under a parent. Open the *Check-in kiosk*. *Tasks*: move Nomsa's booking, check Joseph's medical aid, print Pieter's message. *Messages*: answer Sarah's question about Lily. |
 | Doctor | doctor@demo.test | Dr Priya Patel | Consult Sarah Naidoo (waiting, penicillin allergy): vitals, ICD-10 search, prescription, sick note, billing items, sign, then print the script and sick note. Also works on the phone app. |
 | Doctor | doctor2@demo.test | Dr Sipho Dlamini | Consult Thabo Nkosi (waiting). Works weekday mornings and Saturdays. |
-| Nurse | nurse@demo.test | Sister Anna van Wyk | Joseph Mahlangu is with the nurse: record his blood pressure and glucose. Nurses can't diagnose or sign. |
+| Nurse | nurse@demo.test | Sister Anna van Wyk | Joseph Mahlangu is with the nurse: record his blood pressure and glucose. Nurses can't diagnose or sign. *Messages*: answer Maria about her inhaler. |
 | Billing | billing@demo.test | Lerato Khumalo | *To approve*: Nomsa's draft invoice. *Outstanding*: record a payment, see the rejected claim. *Cash-up and reports*. |
-| Practice manager | manager@demo.test | Johan Botha | Everything above plus *Staff and hours*: add staff, set doctors' working hours. |
+| Practice manager | manager@demo.test | Johan Botha | Everything above plus *Staff and hours*: add staff, set doctors' working hours, write the answers patients get in *Messages*. |
 
 ## Patients (phone app, or http://localhost:3000/portal)
 

@@ -43,7 +43,7 @@ from ..models import (
     Role,
     StaffUser,
 )
-from ..notifications import SIGN_IN_CODE, forget_devices, send_push, send_sms
+from ..notifications import NEW_MESSAGE, SIGN_IN_CODE, forget_devices, send_push, send_sms
 from ..phone import normalise_za_mobile
 from ..realtime import hub
 from ..scheduling import is_open, open_slots, slot_length, why_no_times
@@ -439,13 +439,14 @@ def remove_device(body: DeviceIn, patient: Me, db: DB):
 @router.get("/notifications", response_model=list[PortalMessageOut])
 def my_messages(patient: Me, db: DB):
     """What the practice sent this family, newest first, whether or not the
-    notification reached the phone. One-time codes are never listed."""
+    notification reached the phone. One-time codes are never listed, and a new
+    message shows in its own conversation instead."""
     ids = _allowed_patient_ids(db, patient)
     names = {p.id: f"{p.first_name} {p.last_name}"
              for p in db.scalars(select(Patient).where(Patient.id.in_(ids)))}
     rows = db.scalars(select(OutboundMessage).where(
         OutboundMessage.practice_id == patient.practice_id, OutboundMessage.patient_id.in_(ids),
-        OutboundMessage.title.is_not(None), OutboundMessage.title != SIGN_IN_CODE,
+        OutboundMessage.title.is_not(None), OutboundMessage.title.not_in((SIGN_IN_CODE, NEW_MESSAGE)),
     ).order_by(OutboundMessage.created_at.desc(), OutboundMessage.id).limit(50))
     return [PortalMessageOut(id=m.id, patient_id=m.patient_id, patient_name=names.get(m.patient_id, ""),
                              title=m.title, body=m.body, data=m.data or {}, created_at=m.created_at)
