@@ -5,9 +5,8 @@ import threading
 from datetime import datetime, time, timedelta, timezone
 
 import pytest
-from sqlalchemy.orm import sessionmaker
 
-from app import jobs, waitlist
+from app import waitlist
 from app.models import (
     Appointment,
     BookingSource,
@@ -17,7 +16,6 @@ from app.models import (
     PractitionerSchedule,
     Role,
     StaffUser,
-    VisitType,
     WaitlistEntry,
     WaitlistOffer,
 )

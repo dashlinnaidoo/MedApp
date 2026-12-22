@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit, visit_types, waitlist
+from .. import audit, prepare, visit_types, waitlist
 from ..activity import visit_activity
 from ..calendar import calendar_url
 from ..db import get_db
@@ -51,12 +51,17 @@ Clinician = Annotated[StaffUser, Depends(require_roles(*CLINICAL))]
 DB = Annotated[Session, Depends(get_db)]
 
 
-def booking_message(appt: Appointment) -> str:
+# Patients who weren't at the desk when they booked get a link to do their paperwork at home.
+SEND_LINK = (BookingSource.patient_app, BookingSource.patient_web, BookingSource.phone_call)
+
+
+def booking_message(appt: Appointment, prep_link: str = "") -> str:
     when = local_when(appt.starts_at)
     return (
         f"Your appointment is booked for {when}. Ref {appt.reference}. "
         "Show this code or your ID at reception to check in. "
         f"Add it to your calendar: {calendar_url(appt.id)}"
+        + (f" Get ready before you come: {prep_link}" if prep_link else "")
     )
 
 
@@ -86,7 +91,10 @@ def create_appointment(db: Session, practice_id: str, patient: Patient, *,
     db.add(appt)
     db.flush()
     if appt.source != BookingSource.walk_in:
-        notify_patient(db, patient, "Appointment booked", booking_message(appt),
+        kept = replaces is not None and prepare.carry_over(db, replaces, appt)
+        send_link = appt.source in SEND_LINK and not kept and prepare.can_get_link(db, patient)
+        link = prepare.new_link(db, appt) if send_link else ""
+        notify_patient(db, patient, "Appointment booked", booking_message(appt, link),
                        {"type": "appointment", "appointment_id": appt.id})
     return appt
 

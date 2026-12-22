@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     # The address patients' phones use to reach this API. Calendar links in
     # reminders point here, e.g. https://api.yourpractice.co.za
     public_api_url: str = "http://localhost:8000"
+    # The address of the website patients open. Links to get ready for a visit
+    # point here, e.g. https://www.yourpractice.co.za
+    public_web_url: str = "http://localhost:3000"
     # Used to work out what "today" means for the queue and kiosk.
     practice_timezone: str = "Africa/Johannesburg"
 

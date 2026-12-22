@@ -127,3 +127,183 @@ class WaitlistOut(ORM):
     created_at: datetime
     # A time waiting for this patient's answer.
     offer: OfferOut | None = None
+
+
+# --- the practice's forms --------------------------------------------------------
+class Question(BaseModel):
+    # Empty for a new question. Keep it when only the wording changes.
+    id: str = Field(default="", max_length=40)
+    label: str = Field(min_length=1, max_length=300)
+    type: Literal["text", "long_text", "yes_no", "choice", "date"] = "text"
+    required: bool = False
+    options: list[str] = Field(default=[], max_length=30)
+
+    _label = field_validator("label", mode="before")(classmethod(lambda cls, v: _trim(v)))
+
+    @field_validator("options")
+    @classmethod
+    def _tidy(cls, v: list[str]):
+        return list(dict.fromkeys(o.strip()[:200] for o in v if o.strip()))
+
+
+def _questions(v: list[Question] | None):
+    if v is None:
+        return v
+    if not v:
+        raise FormError("Add at least one question.")
+    for q in v:
+        if q.type == "choice" and len(q.options) < 2:
+            raise FormError(f'"{q.label}" needs at least two choices.')
+    return v
+
+
+class FormIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    intro: str = Field(default="", max_length=5000)
+    questions: list[Question] = Field(max_length=60)
+    applies_to: Literal["new", "all"] = "all"
+    active: bool = True
+
+    _title = field_validator("title", mode="before")(classmethod(lambda cls, v: _trim(v)))
+    _check = field_validator("questions")(classmethod(lambda cls, v: _questions(v)))
+
+
+class FormUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    intro: str | None = Field(default=None, max_length=5000)
+    questions: list[Question] | None = Field(default=None, max_length=60)
+    applies_to: Literal["new", "all"] | None = None
+    active: bool | None = None
+
+    _title = field_validator("title", mode="before")(classmethod(lambda cls, v: _trim(v)))
+    _check = field_validator("questions")(classmethod(lambda cls, v: _questions(v)))
+
+
+class FormOut(ORM):
+    id: str
+    title: str
+    intro: str
+    questions: list[Question]
+    applies_to: str
+    active: bool
+    version: int
+
+
+class AnswerOut(BaseModel):
+    question: str
+    answer: str
+
+
+class FormResponseOut(BaseModel):
+    """What a patient answered, beside the questions as they were then."""
+
+    id: str
+    title: str
+    version: int
+    answers: list[AnswerOut]
+    signed_name: str
+    on_paper: bool
+    submitted_at: datetime
+
+
+# --- getting ready ---------------------------------------------------------------
+class PrepareHello(BaseModel):
+    """All a link shows before the date of birth is given."""
+
+    practice_name: str
+    practice_phone: str | None
+
+
+class BirthDateIn(BaseModel):
+    date_of_birth: date
+
+
+class PrepSessionOut(BaseModel):
+    access_token: str
+
+
+class PrepDetailsIn(PersonChecks):
+    """No cellphone number: it is how the patient signs in."""
+
+    email: EmailStr | None = None
+    address: str | None = Field(default=None, max_length=500)
+    proxy_name: str | None = Field(default=None, max_length=200)
+    proxy_mobile: str | None = None
+    proxy_relationship: str | None = Field(default=None, max_length=50)
+    medical_aid_scheme: str | None = Field(default=None, max_length=100)
+    medical_aid_plan: str | None = Field(default=None, max_length=100)
+    medical_aid_number: str | None = Field(default=None, max_length=50)
+    dependant_code: str | None = Field(default=None, max_length=5)
+
+
+class SignIn(BaseModel):
+    signed_name: str = Field(min_length=2, max_length=200)
+
+    _name = field_validator("signed_name", mode="before")(classmethod(lambda cls, v: _trim(v)))
+
+
+class FormAnswersIn(SignIn):
+    answers: dict[str, str]
+
+
+class CostIn(BaseModel):
+    # The price the patient was looking at.
+    fee_cents: int = Field(ge=0)
+
+
+class PrepFormOut(BaseModel):
+    id: str
+    title: str
+    intro: str
+    questions: list[Question]
+    done: bool
+
+
+class PrepCostOut(BaseModel):
+    code: str
+    description: str
+    fee_cents: int
+    aid_cents: int
+    # None while the medical aid's part isn't known.
+    patient_cents: int | None
+    # checked, not_checked, private, inactive
+    basis: str
+
+
+class PrepDetailsOut(ORM):
+    mobile_number: str | None
+    email: str | None
+    address: str | None
+    proxy_name: str | None
+    proxy_mobile: str | None
+    proxy_relationship: str | None
+    medical_aid_scheme: str | None
+    medical_aid_plan: str | None
+    medical_aid_number: str | None
+    dependant_code: str | None
+
+
+class PrepOut(BaseModel):
+    appointment_id: str
+    starts_at: datetime
+    doctor_name: str
+    visit_type: str
+    reference: str
+    practice_name: str
+    practice_phone: str | None
+    patient_name: str
+    # A parent or guardian is doing this, so they sign with their own name.
+    for_child: bool
+    details: PrepDetailsOut
+    # False when this contact person receives the patient's messages: only the practice changes them.
+    can_change_contact_person: bool
+    details_confirmed_at: datetime | None
+    forms: list[PrepFormOut]
+    consent_at: datetime | None
+    cost: PrepCostOut | None
+    cost_accepted_at: datetime | None
+    all_done: bool
+
+
+class LinkSentOut(BaseModel):
+    url: str

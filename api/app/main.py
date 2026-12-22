@@ -21,6 +21,7 @@ from .routers import (
     messages,
     patients,
     portal,
+    prepare,
     results,
     signup,
     staff,
@@ -65,7 +66,7 @@ app.add_middleware(
 )
 
 for r in (auth, staff, patients, appointments, checkin, consultations, billing, documents, results, signup,
-          portal, visits, tasks, messages, booking_setup, waitlist):
+          portal, visits, tasks, messages, booking_setup, waitlist, prepare):
     app.include_router(r.router)
 
 
@@ -83,7 +84,7 @@ async def queue_socket(ws: WebSocket, token: str):
     except jwt.PyJWTError:
         await ws.close(code=4401)
         return
-    if payload.get("scope") == "patient":
+    if payload.get("scope"):  # patients, and links to get ready for a visit
         await ws.close(code=4403)
         return
     practice_id = payload["practice_id"]

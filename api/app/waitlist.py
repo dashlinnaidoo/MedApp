@@ -167,7 +167,7 @@ def offer_slot(
             db.get(Patient, entry.patient_id),
             "A time has opened",
             f"You can now have {local_when(starts_at)}. Take it in the app or on the website before "
-            f"{_local(offer.expires_at):%H:%M}, or phone the practice. After that it goes to the next person.",
+            f"{_local(offer.expires_at):%H:%M}, or phone us. After that it goes to the next person.",
             {"type": "waitlist", "offer_id": offer.id},
         )
         _tell_screens(db, entry.practice_id)

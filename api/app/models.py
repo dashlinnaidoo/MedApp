@@ -853,6 +853,8 @@ class VisitPrep(Base):
     consent_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     cost_shown: Mapped[dict | None] = mapped_column(JSON)
     cost_accepted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    # Wrong dates of birth typed on the link.
+    attempts: Mapped[int | None] = mapped_column(Integer, default=0)
 
 class PracticeForm(Base):
     """A form the practice asks patients to fill in."""
@@ -881,6 +883,8 @@ class FormResponse(Base):
     patient_id: Mapped[str] = mapped_column(ForeignKey("patients.id"), index=True)
     appointment_id: Mapped[str | None] = mapped_column(ForeignKey("appointments.id"))
     answers: Mapped[dict] = mapped_column(JSON, default=dict)
+    # The form as it was answered: title, intro, questions, and whether it was on paper.
+    form_snapshot: Mapped[dict | None] = mapped_column(JSON)
     signed_name: Mapped[str] = mapped_column(String(200), default="")
     submitted_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
