@@ -117,7 +117,10 @@ Phase 2 adds.
 - Book from real open times, cancel, and book for children or elderly family
 - See their account balance
 - Scan their medical aid card, scripts and sick notes, and share a sick note with an employer
-- **Messages** keeps everything the practice sent, even when the notification was missed
+- **Messages** has two parts. In *Conversations* a patient asks the practice a question: opening hours, prices,
+  directions, open times and what they owe are answered straight away, and everything else waits for a person.
+  Medical questions go only to nurses and doctors, and possible emergencies get the emergency numbers at once.
+  *Notices* keeps everything the practice sent, even when the notification was missed
 - Messages go by app, SMS, WhatsApp, email, a caregiver's phone, or a printed card for
   patients with no phone
 

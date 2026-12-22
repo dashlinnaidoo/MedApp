@@ -39,6 +39,7 @@ from .models import (
 )
 from .routers.consultations import build_patient_summary
 from .security import hash_password
+from .seed_messages import add_conversations
 from .services import new_reference
 from .tasks import open_task, sweep_tasks
 
@@ -346,6 +347,7 @@ def run(reset: bool = False) -> None:
                            body=f"Your appointment is booked for {today:%a %d %b} at 10:00. Show this slip or your ID at reception.",
                            data={"type": "appointment"}, status="print_at_reception", created_at=now - timedelta(days=1)))
     db.commit()
+    add_conversations(db, practice, users, sarah=sarah, lily=lily, thabo=thabo, maria=maria, nomsa=nomsa)
     print(f"Seeded {practice.name} ({practice.id})")
     print(f"Staff sign-ins (password for all: {DEMO_PASSWORD}):")
     for email, name, role in STAFF:

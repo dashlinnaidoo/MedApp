@@ -86,6 +86,7 @@ def test_a_question_reaches_reception_and_the_answer_reaches_the_patient(client,
         True,
         1,
     )
+    assert row["preview"] == QUESTION  # not the automatic reply after it
     assert client.get("/conversations/summary", headers=team["desk"]).json()["waiting"] == 1
     client.get(f"/conversations/{conv['id']}", headers=team["desk"])
     assert inbox(client, team["desk"])[0]["unread"] == 0

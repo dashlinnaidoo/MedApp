@@ -9,6 +9,7 @@ import { useLive } from "@/lib/useLive";
 // Lucide icon paths (ISC licence), drawn inline so the nav needs no icon package.
 const ICONS: Record<string, string> = {
   today: "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 14h.01M12 14h.01M16 14h.01",
+  messages: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
   tasks: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11",
   book: "M8 2v4M16 2v4M21 13V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8M3 10h18M16 19h6M19 16v6",
   calendar: "M8 2v4M16 2v4M3 10h18M21 12V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7M17 17l5 5M22 17l-5 5",
@@ -30,6 +31,8 @@ const LINKS: { href: string; text: string; icon: string; roles: string[] }[] = [
   { href: "/reception", text: "Today", icon: "today", roles: FRONT_DESK },
   { href: "/tasks", text: "Tasks", icon: "tasks",
     roles: ["doctor", "receptionist", "nurse", "billing_admin", "practice_manager", "system_admin"] },
+  { href: "/messages", text: "Messages", icon: "messages",
+    roles: ["doctor", "receptionist", "nurse", "billing_admin", "practice_manager", "system_admin"] },
   { href: "/book", text: "Book a visit", icon: "book", roles: FRONT_DESK },
   { href: "/patients", text: "Patients", icon: "patients", roles: FRONT_DESK },
   { href: "/calendar", text: "My calendar", icon: "calendar", roles: ["doctor"] },
@@ -48,7 +51,15 @@ export default function StaffNav({ me }: { me: Me | null }) {
     api<TaskSummary>("/tasks/summary").then((s) => setToDo(s.mine)).catch(() => {});
   }, []);
   useEffect(() => { if (me) count(); }, [me, count]);
-  useLive((e) => { if (e.type === "tasks.changed") count(); }, !!me);
+  const [waiting, setWaiting] = useState(0);
+  const countMessages = useCallback(() => {
+    api<{ waiting: number }>("/conversations/summary").then((s) => setWaiting(s.waiting)).catch(() => {});
+  }, []);
+  useEffect(() => { if (me) countMessages(); }, [me, countMessages]);
+  useLive((e) => {
+    if (e.type === "tasks.changed") count();
+    if (e.type === "conversations.changed") countMessages();
+  }, !!me);
   return (
     <header className="top">
       <div className="brand"><i aria-hidden />MediFlow</div>
@@ -58,6 +69,7 @@ export default function StaffNav({ me }: { me: Me | null }) {
             aria-current={path === l.href || (l.href !== "/reception" && path.startsWith(l.href)) ? "page" : undefined}>
             <Icon name={l.icon} />{l.text}
             {l.href === "/tasks" && toDo > 0 && <span className="count" aria-label={`${toDo} to do`}>{toDo}</span>}
+            {l.href === "/messages" && waiting > 0 && <span className="count" aria-label={`${waiting} waiting for an answer`}>{waiting}</span>}
           </Link>
         ))}
       </nav>

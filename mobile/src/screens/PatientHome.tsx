@@ -3,10 +3,11 @@ import { ActivityIndicator, Linking, Pressable, RefreshControl, ScrollView, Text
 import {
   API_URL, FLAG_TEXT, TIME_ZONE, api, rangeText, type Appointment, type Patient, type PatientResult, type Visit,
 } from "../api";
-import { showNotification } from "../notifications";
+import { onConversationTapped, showNotification } from "../notifications";
 import { CardScanButton, DocCard, KIND, KINDS, ScanForm, uploadDoc, type Doc, type DocKind } from "../documents";
 import { DEPENDANT_CODES, MEDICAL_AID_SCHEMES, PATIENT_VISIT_TYPES } from "../options";
 import { Button, Field, Header, Pick, Section, StatusPill, c, s } from "../ui";
+import { useUnreadMessages } from "./Conversations";
 import Messages from "./Messages";
 
 type Me = Patient & { mobile_number: string | null; email: string | null; contact_channel: string;
@@ -42,6 +43,10 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
   const [confirming, setConfirming] = useState<string | null>(null);
   const [error, setError] = useState("");
   const lastCall = useRef<Record<string, string>>({});
+  const unread = useUnreadMessages(token, view);
+  // Tapping "You have a new message" opens that conversation.
+  const [tapped, setTapped] = useState<{ id: string } | null>(null);
+  useEffect(() => onConversationTapped((id) => { setTapped({ id }); setView("messages"); }), []);
 
   const load = useCallback(async () => {
     try {
@@ -92,7 +97,7 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
   }
 
   if (view === "book") return <Book token={token} people={people} onDone={() => { setView("home"); load(); }} />;
-  if (view === "messages") return <Messages token={token} onOpen={setView} onDone={() => setView("home")} />;
+  if (view === "messages") return <Messages token={token} tapped={tapped} onOpen={setView} onDone={() => setView("home")} />;
   if (view === "results") return <Results token={token} onDone={() => setView("home")} />;
   if (view === "visits") return <Visits token={token} onDone={() => setView("home")} />;
   if (view === "documents" && me) {
@@ -176,8 +181,9 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
 
       <Text style={s.h2}>Messages</Text>
       <Section>
-        <Text style={s.body}>Reminders and news from your practice, if you missed the notification.</Text>
-        <Button title="My messages" variant="secondary" onPress={() => setView("messages")} />
+        <Text style={s.body}>Ask the practice a question, and see the reminders and news it sent you.</Text>
+        <Button title={unread ? `My messages (${unread} new)` : "My messages"} variant="secondary"
+          onPress={() => { setTapped(null); setView("messages"); }} />
       </Section>
 
       <Text style={s.h2}>Visit summaries</Text>

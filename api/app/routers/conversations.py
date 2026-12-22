@@ -70,10 +70,14 @@ def _last_and_unread(
         return {}, {}
     ids = [c.id for c in convs]
     M = ConversationMessage
+    newest = select(M.conversation_id, func.max(M.created_at).label("at")).where(M.conversation_id.in_(ids))
+    if side == "staff":  # they want to see the question, not what the automatic reply said to it
+        newest = newest.where(M.sender != "assistant")
+    newest = newest.group_by(M.conversation_id).subquery()
     rows = db.execute(
-        select(M.conversation_id, M.body)
-        .join(Conversation, Conversation.id == M.conversation_id)
-        .where(M.conversation_id.in_(ids), M.created_at == Conversation.last_message_at)
+        select(M.conversation_id, M.body).join(
+            newest, and_(newest.c.conversation_id == M.conversation_id, newest.c.at == M.created_at)
+        )
     )
     last = {cid: _short(body) for cid, body in rows}
     if side == "staff":

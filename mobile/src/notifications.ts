@@ -90,6 +90,27 @@ export function onLoginCode(cb: (code: string) => void) {
   }
 }
 
+/** Calls back when someone taps "You have a new message", also when that tap started the
+ *  app. Each tap counts once. */
+export function onConversationTapped(cb: (conversationId: string) => void) {
+  const handle = (r: Notifications.NotificationResponse | null) => {
+    const data = r?.notification.request.content.data as { type?: string; conversation_id?: string } | undefined;
+    if (r?.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+    if (data?.type !== "conversation" || !data.conversation_id) return;
+    Notifications.clearLastNotificationResponse();
+    cb(data.conversation_id);
+  };
+  try {
+    const sub = Notifications.addNotificationResponseReceivedListener(handle);
+    try { handle(Notifications.getLastNotificationResponse()); }
+    catch (e) { console.warn("Couldn't read the tapped notification", e); }
+    return () => sub.remove();
+  } catch (e) {
+    console.warn("Notification listener unavailable", e);
+    return () => {};
+  }
+}
+
 /** Expo push token for this phone, or null where remote push isn't available
  *  (simulators, Expo Go on Android, or before `eas init` sets a project id). */
 export async function getPushToken(): Promise<string | null> {

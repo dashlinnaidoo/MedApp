@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import StaffNav from "../StaffNav";
+import PatientAnswers from "./PatientAnswers";
 import { DaysOff } from "../WorkCalendar";
 import { api, label, type DayOff, type Practice, type Role } from "@/lib/api";
 import { useStaff } from "@/lib/useStaff";
@@ -100,6 +101,8 @@ export default function StaffAdmin() {
             <p><button type="submit">Save practice details</button></p>
           </form>
         )}
+
+        {me && <PatientAnswers />}
 
         <section className="card">
           <h2>Staff</h2>

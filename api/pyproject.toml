@@ -43,4 +43,4 @@ ignore = ["B008", "B904"]
 app = ["data/*.json"]
 
 [tool.ruff.lint.per-file-ignores]
-"app/seed.py" = ["E501"]
+"app/seed*.py" = ["E501"]

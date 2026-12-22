@@ -23,3 +23,10 @@ def test_demo_data(tmp_path: Path):
     # The work queue has something for every role.
     roles = {r for (r,) in con.execute("SELECT DISTINCT assigned_role FROM tasks WHERE status = 'open'")}
     assert roles == {"doctor", "nurse", "receptionist", "billing_admin"}
+    # One conversation each for reception, the nurse, billing and the automatic reply.
+    talks = con.execute("SELECT topic, needs_staff FROM conversations ORDER BY topic").fetchall()
+    assert talks == [("account", 0), ("booking", 1), ("directions_hours", 0), ("results_or_medical", 1)]
+    keys = con.execute(
+        "SELECT kind FROM tasks WHERE dedupe_key LIKE 'conversation:%' AND status = 'open'"
+    ).fetchall()
+    assert sorted(keys) == [("medical_message",), ("patient_message",)]
