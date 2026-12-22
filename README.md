@@ -35,8 +35,9 @@ Phase 2 adds.
 6. **Sign and finish.** The patient gets a message that their visit summary is ready, and reads it in the app or
    patient website. The doctor can write the summary or let it be made from the visit.
 7. **Billing.** Reception's **Seen today: notes and billing** list shows the doctor's notes and billing instructions.
-   Reception presses **Send to medical aid** (or **Bill the patient**). Until a claims switch is connected, sending
-   marks the claim as submitted for tracking on the Billing page.
+   Reception sends the claim to the scheme the way the practice always has, then presses **Mark claim as sent**
+   (or **Bill the patient**). MediFlow doesn't send claims. The **Claims** page checks each claim before it goes,
+   then follows it until it is paid: the scheme's answer, payments, rejections, short payments and what to do next.
 
 ## What it does
 
@@ -97,7 +98,8 @@ Phase 2 adds.
 - Approve, void, record payments (card, cash, EFT, medical aid), with protection against
   duplicate payments and overpayments
 - Estimated medical aid and patient portions, kept separate from confirmed claim results
-- Manual claim status tracking (submitted, accepted, rejected) until Phase 2 connects a claims switch
+- A Claims page: checks before sending, benefit checks, scheme answers, one scheme payment across several
+  claims, short payments, reminders to follow up, and receipts. Staff send claims to the scheme themselves
 - Daily cash-up and outstanding accounts by age
 - The date by which each medical aid claim must be sent (four months from the date of service)
 

@@ -152,6 +152,8 @@ export type Invoice = {
   total_cents: number; paid_cents: number; balance_cents: number;
   /** The part of the balance the medical aid has been asked for and hasn't answered yet. */
   awaiting_medical_aid_cents: number;
+  /** "not_checked": all of it is claimed, and what the patient pays isn't known yet. */
+  estimate_basis: "checked" | "not_checked" | "private";
   medical_aid_estimate_cents: number; patient_estimate_cents: number; claim_status: string; claim_note: string | null; service_date: string; claim_deadline: string; created_at: string;
 };
 
@@ -288,6 +290,7 @@ const NICE: Record<string, string> = {
   practice_manager: "Practice manager", system_admin: "System admin",
   checked_in: "Waiting", with_nurse: "With nurse", ready_for_doctor: "Ready for doctor", with_doctor: "With doctor", completed: "Seen",
   no_show: "Didn't arrive", patient_app: "Phone app", patient_web: "Web portal", walk_in: "Walk-in",
+  partially_paid: "Paid short", submitted: "Sent", not_submitted: "Not sent", eft: "EFT",
   sms: "SMS", app: "App", whatsapp: "WhatsApp", in_person: "In person", proxy: "Family member",
 };
 

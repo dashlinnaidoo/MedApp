@@ -249,7 +249,8 @@ def split_basis(db: Session, inv: Invoice) -> str:
         return "private"
     if inv.medical_aid_estimate_cents < total_cents(inv):
         return "checked"
-    return estimate(db, db.get(Patient, inv.patient_id), total_cents(inv)).basis
+    e = estimate(db, db.get(Patient, inv.patient_id), total_cents(inv))
+    return "checked" if e.basis == "checked" and e.aid_cents == total_cents(inv) else "not_checked"
 
 
 def record_benefit_check(
@@ -283,15 +284,19 @@ def record_benefit_check(
         )
     if b.membership_status == "active" and card_matches and b.valid_until:
         patient.medical_aid_valid_until = b.valid_until
-    # Bills that aren't final yet get the new split.
+    # Bills that weren't claimed yet get the new split.
     for inv in db.scalars(
         select(Invoice).where(
             Invoice.practice_id == patient.practice_id,
             Invoice.patient_id == patient.id,
-            Invoice.status == InvoiceStatus.draft,
+            Invoice.status != InvoiceStatus.void,
+            Invoice.claim_status == "not_submitted",
             Invoice.medical_aid_estimate_cents > 0,
         )
-    ):
+    ).all():
+        _lock(db, inv)
+        if inv.claim_status != "not_submitted":
+            continue  # somebody sent it just now
         e = estimate(db, patient, total_cents(inv))
         if e.basis == "checked" and e.aid_cents:
             inv.medical_aid_estimate_cents = e.aid_cents
@@ -1255,12 +1260,16 @@ def next_step(claim: Claim, problems: list[Problem]) -> str:
     first = next((p for p in problems if p.blocking), None)
     if claim.status in UNSENT and first:
         return first.message
+    answer, money = "Wait for the scheme's answer, then record it.", "Wait for the payment, then enter it."
+    if claim.follow_up_on and claim.follow_up_on <= local_day():
+        answer = f"Ask {claim.scheme} for an answer, then record it."
+        money = f"Ask {claim.scheme} when it will pay, then enter the payment."
     steps: dict[str, Callable[[], str]] = {
         "ready": lambda: f"Send it to {claim.scheme or 'the scheme'}, then mark it as sent.",
         "needs_correction": lambda: "Correct what is wrong, then send it.",
-        "submitted": lambda: "Wait for the scheme's answer, then record it.",
-        "pending": lambda: "Wait for the scheme's answer, then record it.",
-        "accepted": lambda: "Wait for the payment, then enter it.",
+        "submitted": lambda: answer,
+        "pending": lambda: answer,
+        "accepted": lambda: money,
         "rejected": lambda: REJECTIONS.get(claim.rejection_category or "", REJECTIONS["other"])[1],
         "part_paid": lambda: "Decide about the rest: ask the scheme again, bill the patient or write it off.",
         "paid": lambda: "Nothing. The scheme has paid.",

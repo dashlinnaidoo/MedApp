@@ -39,6 +39,7 @@ from .models import (
 )
 from .routers.consultations import build_patient_summary
 from .security import hash_password
+from .seed_claims import demo_claims
 from .services import new_reference
 from .tasks import open_task, sweep_tasks
 
@@ -332,6 +333,8 @@ def run(reset: bool = False) -> None:
     open_task(db, pid, "collect_payment", "Arrange payment with Thabo Nkosi", role="billing_admin", priority="high",
               detail="He paid part of his last account in cash.", patient_id=thabo.id, due_at=now + timedelta(days=1),
               link="/billing", created_by=users["manager@demo.test"].id)
+    demo_claims(db, doctor=dr1, billing=users["billing@demo.test"], sarah=sarah, lily=lily, maria=maria, joseph=joseph,
+                consult=consult, approve=approve, today=today)
     db.commit()
     sweep_tasks(db)
 

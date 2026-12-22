@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import Documents, { CardScan } from "../../Documents";
+import BenefitChecks from "../../BenefitChecks";
 import Choice from "../../Choice";
 import Results from "../../Results";
 import StaffNav from "../../StaffNav";
@@ -127,6 +128,7 @@ export default function PatientProfile() {
               </span>
             ) : "No medical aid on file. Scan the card with Edit details, or treat as a private patient."}
           </div>
+          {canVerify && (p.medical_aid_number || p.guardian_patient_id) && <BenefitChecks patientId={p.id} />}
           {!edit ? (
             <>
               <table><tbody>

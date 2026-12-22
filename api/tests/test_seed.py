@@ -23,3 +23,9 @@ def test_demo_data(tmp_path: Path):
     # The work queue has something for every role.
     roles = {r for (r,) in con.execute("SELECT DISTINCT assigned_role FROM tasks WHERE status = 'open'")}
     assert roles == {"doctor", "nurse", "receptionist", "billing_admin"}
+    # Claims in every status, so each list on the claims page has something in it.
+    statuses = {s for (s,) in con.execute("SELECT DISTINCT status FROM claims")}
+    assert statuses == {"ready", "needs_correction", "submitted", "pending", "accepted", "rejected",
+                        "part_paid", "paid", "closed"}
+    assert con.execute("SELECT COUNT(*) FROM scheme_rules").fetchone() == (3,)
+    assert con.execute("SELECT COUNT(*) FROM benefit_checks").fetchone()[0] >= 2

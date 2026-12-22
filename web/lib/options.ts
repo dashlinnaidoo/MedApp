@@ -42,9 +42,6 @@ export const VISIT_TYPES = [
 export const CANCEL_REASONS = ["Patient cancelled", "Rescheduled", "Doctor unavailable", "Duplicate booking",
   "Patient unwell, will rebook", "Other"];
 
-export const CLAIM_REJECTION_REASONS = ["Membership not active", "Benefits exhausted", "Wrong dependant code",
-  "ICD-10 code invalid or not PMB", "Pre-authorisation required", "Duplicate claim", "Other"];
-
 export const COMMON_ALLERGIES = ["Penicillin", "Sulphonamides (sulfa)", "NSAIDs (e.g. ibuprofen)", "Aspirin",
   "Codeine", "Latex", "Iodine / contrast", "Eggs", "Peanuts", "Shellfish", "Bee stings"];
 

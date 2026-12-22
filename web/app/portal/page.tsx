@@ -283,7 +283,9 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
         {statement && statement.invoices.length > 0 && (
           <table><thead><tr><th>Invoice</th><th>Date</th><th>Total</th><th>Still to pay</th></tr></thead><tbody>
             {statement.invoices.map((i) => (
-              <tr key={i.id}><td>{i.number}</td><td>{formatDate(i.created_at)}</td>
+              <tr key={i.id}><td>{i.number}
+                {i.payments.map((p) => <div key={p.id}><a href={`/receipt/${p.id}?mine`}>{p.method === "credit_note" ? "Credit note" : "Receipt"} {rands(p.amount_cents)}</a></div>)}</td>
+                <td>{formatDate(i.created_at)}</td>
                 <td>{rands(i.total_cents)}</td><td>{i.awaiting_medical_aid_cents > 0 && <div className="muted">With medical aid</div>}
                   {rands(i.balance_cents - i.awaiting_medical_aid_cents)}</td></tr>
             ))}

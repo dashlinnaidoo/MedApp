@@ -386,3 +386,10 @@ def test_a_corrected_member_number_shows_on_a_rejected_claim(client, db_session,
     db_session.get(Patient, inv.patient_id).medical_aid_number = "B200"
     db_session.commit()
     assert claim_of(client, h, inv)["member_number"] == "B200"
+
+
+def test_a_late_answer_changes_the_next_step():
+    c = Claim(status="submitted", scheme="Bonitas", follow_up_on=local_day() + timedelta(days=1))
+    assert claims.next_step(c, []).startswith("Wait for")
+    c.follow_up_on = local_day()
+    assert claims.next_step(c, []) == "Ask Bonitas for an answer, then record it."

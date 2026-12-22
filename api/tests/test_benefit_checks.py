@@ -7,7 +7,7 @@ import pytest
 from app.claims import Estimate, estimate, latest_benefit_check, local_day
 from app.models import BenefitCheck, Patient, Role
 
-from .claims_kit import make_patient, post, team, visit
+from .claims_kit import claim_of, make_patient, post, sent, team, visit
 from .conftest import login, make_practice, make_staff
 
 
@@ -138,6 +138,26 @@ def test_a_check_updates_bills_that_are_not_final_yet(client, db_session, practi
     out = client.get(f"/invoices/{draft.id}", headers=h["bill"]).json()
     assert (out["medical_aid_estimate_cents"], out["patient_estimate_cents"]) == (40000, 10000)
     assert out["estimate_basis"] == "checked"
+
+
+def test_a_check_after_approval_still_counts_until_the_claim_is_sent(client, db_session, practice, h):
+    p = make_patient(db_session, practice)
+    inv = visit(db_session, practice, p)
+    post(client, h, f"/invoices/{inv.id}/approve")
+    url = f"/patients/{p.id}/benefit-checks"
+    post(client, h, url, {"membership_status": "active", "covers_cents": 40000}, expect=201)
+    assert claim_of(client, h, inv)["claimed_cents"] == 40000
+    sent(client, h, inv)
+    post(client, h, url, {"membership_status": "active", "covers_cents": 10000}, expect=201)
+    assert claim_of(client, h, inv)["claimed_cents"] == 40000  # what was really sent
+
+
+def test_a_full_claim_is_not_called_an_estimate(client, db_session, practice, h):
+    p = make_patient(db_session, practice)
+    inv = visit(db_session, practice, p)
+    sent(client, h, inv)  # before anybody checked
+    check(db_session, p, covers_cents=40000)
+    assert client.get(f"/invoices/{inv.id}", headers=h["bill"]).json()["estimate_basis"] == "not_checked"
 
 
 def test_who_may_check_benefits(client, db_session, practice, h):

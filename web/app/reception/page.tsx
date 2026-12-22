@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useState } from "react";
+import ClaimSentForm from "../ClaimSentForm";
 import InvoiceItems from "../InvoiceItems";
 import Pill from "../Pill";
 import StaffNav from "../StaffNav";
@@ -9,7 +10,7 @@ import VisitTasks from "../VisitTasks";
 import { MoveList, moveLink } from "../WorkCalendar";
 import {
   API_URL, BILL_TO, TIME_ZONE, api, formatTime, getToken, label, rands,
-  type Appointment, type FrontDeskVisit, type Patient, type QueueEntry,
+  type Appointment, type FrontDeskVisit, type Patient, type QueueEntry, type Role,
 } from "@/lib/api";
 import { CANCEL_REASONS } from "@/lib/options";
 import { useStaff } from "@/lib/useStaff";
@@ -205,7 +206,7 @@ export default function ReceptionDashboard() {
           <section className="card">
             <h2>Seen {isToday ? "today" : "on this day"}: notes and billing</h2>
             {visits.length === 0 && <p className="muted">When a doctor signs a visit it appears here, with the notes and how to bill it.</p>}
-            {visits.map((v) => <VisitForBilling key={v.consultation_id} v={v} onPost={post} onChanged={load} />)}
+            {visits.map((v) => <VisitForBilling key={v.consultation_id} v={v} role={me.role} onPost={post} onChanged={load} />)}
           </section>
         )}
 
@@ -271,10 +272,11 @@ export default function ReceptionDashboard() {
 
 
 /** One signed visit: the doctor's notes and billing instructions, and the buttons to bill it. */
-function VisitForBilling({ v, onPost, onChanged }: { v: FrontDeskVisit; onPost: (path: string) => Promise<void>; onChanged: () => void }) {
+function VisitForBilling({ v, role, onPost, onChanged }: { v: FrontDeskVisit; role: Role; onPost: (path: string) => Promise<void>; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
+  const [claiming, setClaiming] = useState(false);
   const inv = v.invoice;
-  const sent = inv && ["submitted", "accepted", "paid", "partially_paid"].includes(inv.claim_status);
+  const sent = inv && ["submitted", "pending", "accepted", "paid", "partially_paid", "closed"].includes(inv.claim_status);
   const finalised = inv && inv.status === "approved";
   const needsItems = inv?.status === "draft" && inv.lines.length === 0;
   return (
@@ -302,7 +304,7 @@ function VisitForBilling({ v, onPost, onChanged }: { v: FrontDeskVisit; onPost: 
           <p className="row" style={{ justifyContent: "flex-end", margin: "0.4rem 0 0" }}>
             <button className="small secondary" onClick={() => setOpen(!open)}>{open ? "Hide notes" : "Read notes"}</button>
             {inv && !needsItems && !sent && v.medical_aid_number && v.bill_to !== "private" && !(finalised && inv.balance_cents === 0) && (
-              <button className="small" onClick={() => onPost(`/invoices/${inv.id}/send-to-medical-aid`)}>Send to medical aid</button>
+              <button className="small" aria-expanded={claiming} onClick={() => setClaiming(!claiming)}>Mark claim as sent</button>
             )}
             {inv && !needsItems && !finalised && (v.bill_to === "private" || !v.medical_aid_number) && (
               <button className="small" onClick={() => onPost(`/invoices/${inv.id}/bill-patient`)}>Bill the patient</button>
@@ -311,6 +313,9 @@ function VisitForBilling({ v, onPost, onChanged }: { v: FrontDeskVisit; onPost: 
           </p>
         </div>
       </div>
+      {claiming && inv && !sent && (
+        <ClaimSentForm invoiceId={inv.id} role={role} onCancel={() => setClaiming(false)} onDone={() => { setClaiming(false); onChanged(); }} />
+      )}
       {inv?.status === "draft" && (
         <div style={{ marginTop: "0.5rem" }}>
           {needsItems && <p style={{ margin: 0 }}><strong>No prices yet.</strong> Add the items for
