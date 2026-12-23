@@ -160,6 +160,10 @@ def test_the_nurse_is_told_what_to_prepare(client, db_session, practice, expo): 
     day = client.get("/appointments", params={"day": appt["starts_at"]}, headers=h["nurse"]).json()
     assert day[0]["nurse_prep"] == "Fasting glucose"
     assert db_session.query(AuditLog).filter_by(action="nurse_prep").one().detail == {}
+    # The consultation screen asks for this one visit.
+    one = client.get(f"/appointments/{appt['id']}", headers=h["nurse"])
+    assert one.status_code == 200 and one.json()["nurse_prep"] == "Fasting glucose"
+    assert client.get(f"/appointments/{appt['id']}", headers=h["bill"]).status_code == 403
 
 
 def test_nurse_prep_stays_in_the_practice(client, db_session, practice, monkeypatch):
@@ -174,6 +178,7 @@ def test_nurse_prep_stays_in_the_practice(client, db_session, practice, monkeypa
     make_staff(db_session, other, "rec@b.test")
     assert client.put(f"/appointments/{appt['id']}/nurse-prep", json={"text": "x"},
                       headers=login(client, "rec@b.test")).status_code == 404
+    assert client.get(f"/appointments/{appt['id']}", headers=login(client, "rec@b.test")).status_code == 404
 
 
 def test_stamp_keeps_the_first_time():

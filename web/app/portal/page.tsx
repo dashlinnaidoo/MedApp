@@ -7,6 +7,7 @@ import Choice from "../Choice";
 import PrepSteps from "../PrepSteps";
 import { ComingUp, MyWaitlist, aboutType, useVisitTypes } from "../PortalBookings";
 import { JoinWaitlist } from "../WaitingList";
+import { Arrive, ArriveWithCode, MyPlace } from "./Arrive";
 import PortalMessages, { useUnreadMessages } from "./Conversations";
 import {
   API_URL, ApiError, FLAG_TEXT, PRACTICE_ID, TIME_ZONE, api, apiBlob, formatDate, formatTime, formatWhen, rands, rangeText,
@@ -44,10 +45,21 @@ export default function Portal() {
 
   const unread = useUnreadMessages(token, tab);
 
-  useEffect(() => { setTok(sessionStorage.getItem(KEY)); }, []);
-  const signOut = () => { sessionStorage.removeItem(KEY); setTok(null); };
+  // The code on the poster at reception. It stays while the patient signs in, and is used once.
+  const [arriving, setArriving] = useState("");
+  const [arrivals, setArrivals] = useState(0);
+  useEffect(() => {
+    setTok(sessionStorage.getItem(KEY));
+    const code = new URLSearchParams(window.location.search).get("checkin");
+    if (code) { setArriving(code); window.history.replaceState(null, "", window.location.pathname); }
+  }, []);
+  const signOut = useCallback(() => { sessionStorage.removeItem(KEY); setTok(null); }, []);
+  const arrived = useCallback(() => setArrivals((n) => n + 1), []);
 
-  if (!token) return <SignIn onToken={(t) => { sessionStorage.setItem(KEY, t); setTok(t); }} />;
+  if (!token) return (<>
+    {arriving && <ArriveWithCode />}
+    <SignIn onToken={(t) => { sessionStorage.setItem(KEY, t); setTok(t); }} />
+  </>);
 
   return (
     <main style={{ maxWidth: 720 }}>
@@ -60,7 +72,8 @@ export default function Portal() {
           <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{t}{k === "messages" && unread > 0 && ` (${unread} new)`}</button>
         ))}
       </div>
-      {tab === "home" && <Home token={token} onExpired={signOut} onBook={() => setTab("book")} />}
+      {arriving && <Arrive code={arriving} token={token} onExpired={signOut} onChanged={arrived} onDone={() => setArriving("")} />}
+      {tab === "home" && <Home key={arrivals} token={token} onExpired={signOut} onBook={() => setTab("book")} />}
       {tab === "book" && <Book token={token} onBooked={() => setTab("home")} />}
       {tab === "messages" && <PortalMessages token={token} onOpen={setTab} notices={<Messages token={token} onOpen={setTab} />} />}
       {tab === "results" && <MyResults token={token} />}
@@ -244,8 +257,9 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
             <p style={{ fontSize: "1.3rem" }} role="status"><strong>{todayMessage(next)}</strong></p>
           ) : (<>
             <div className="code" aria-label="Check-in code">{next.reference}</div>
-            <p>{isToday ? "When you arrive, press I'm here, or show this code at reception." : "Show this code or type it at the check-in kiosk when you arrive."}</p>
+            <p>{isToday ? "When you arrive, scan the check-in poster, press I'm here, or show this code at reception." : "Show this code or type it at the check-in kiosk when you arrive."}</p>
           </>)}
+          {inProgress && next.status !== "with_doctor" && <MyPlace appointmentId={next.id} status={next.status} token={token} />}
           <p className="row" style={{ gap: "0.5rem" }}>
             {isToday && ["booked", "confirmed"].includes(next.status) && (
               <button className="secondary" style={{ flex: "0 0 auto" }} onClick={() => checkIn(next.id)}>I&apos;m here: check me in</button>

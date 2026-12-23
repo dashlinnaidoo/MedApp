@@ -34,6 +34,11 @@ def waiting(user: Manager, db: DB, first: Annotated[date, Query(alias="from")],
     return waiting_report(db, user.practice_id, first, last)
 
 
+@router.get("/appointments/{appointment_id}", response_model=StaffAppointmentOut)
+def one_visit(appointment_id: str, user: Staff, db: DB):
+    return _appt(db, user.practice_id, appointment_id)
+
+
 @router.put("/appointments/{appointment_id}/nurse-prep", response_model=StaffAppointmentOut)
 def nurse_prep(appointment_id: str, body: NursePrepIn, user: Staff, db: DB):
     """What the nurse should have ready for this visit, e.g. a fasting glucose test."""

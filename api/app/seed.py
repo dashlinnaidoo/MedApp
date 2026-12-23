@@ -11,7 +11,7 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from . import audit, readiness, results_catalogue, seed_before_visit
+from . import audit, readiness, results_catalogue, seed_before_visit, seed_visit_flow
 from .billing import draft_from_consultation
 from .config import get_settings
 from .db import Base, SessionLocal, engine, prepare_sqlite
@@ -338,6 +338,8 @@ def run(reset: bool = False) -> None:
               link="/billing", created_by=users["manager@demo.test"].id)
     demo_claims(db, doctor=dr1, billing=users["billing@demo.test"], sarah=sarah, lily=lily, maria=maria, joseph=joseph,
                 consult=consult, approve=approve, today=today)
+    seed_visit_flow.add(db, pid, [dr1, dr2], [pieter, thabo, nomsa], waiting=thabo, arriving=pieter, referred=maria,
+                        today=today)
     db.commit()
     sweep_tasks(db)
     readiness.run(db)

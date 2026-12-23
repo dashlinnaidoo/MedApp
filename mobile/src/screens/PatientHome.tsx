@@ -11,6 +11,7 @@ import { aboutType } from "../beforeVisit";
 import { JoinWaitlist, MoveVisit, MyWaitlist, UpcomingVisits, useVisitTypes } from "./BeforeVisit";
 import { useUnreadMessages } from "./Conversations";
 import Messages from "./Messages";
+import MyPlace from "./MyPlace";
 import Prepare from "./Prepare";
 
 type Me = Patient & { mobile_number: string | null; email: string | null; contact_channel: string;
@@ -130,6 +131,7 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
           accessibilityLiveRegion="polite" accessibilityLabel={`${now.title}. ${now.body}`}>
           <Text style={s.ticketBig}>{now.title}</Text>
           <Text style={[s.ticketText, { fontSize: 19, lineHeight: 26, color: "#fff" }]}>{now.body}</Text>
+          <MyPlace appointmentId={next.id} status={next.status} token={token} />
           <Text style={s.ticketText}>{when(next.starts_at)}{family.length ? `, ${nameOf(next.patient_id)}` : ""}</Text>
         </View>
       ) : next ? (
@@ -138,7 +140,7 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
           <Text style={s.ticketBig}>{when(next.starts_at)}</Text>
           <Text style={s.ticketText}>{next.consultation_type}</Text>
           <View style={{ height: 1, backgroundColor: "rgba(255,255,255,0.35)", marginVertical: 8 }} />
-          <Text style={s.ticketText}>{nextIsToday ? "When you arrive, press \"I'm here\" below, or show this code at reception."
+          <Text style={s.ticketText}>{nextIsToday ? "When you arrive, press \"I'm here\" below, point your phone's camera at the check-in poster, or show this code at reception."
             : "Check-in code. On the day, check in here or show this code at reception."}</Text>
           <Text style={s.ticketCode}>{next.reference}</Text>
         </View>

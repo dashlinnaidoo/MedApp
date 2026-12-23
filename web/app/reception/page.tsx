@@ -5,16 +5,18 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import ClaimSentForm from "../ClaimSentForm";
 import GettingReady from "../GettingReady";
 import InvoiceItems from "../InvoiceItems";
+import { HoldingUp, NursePrep } from "../NursePrep";
 import Pill from "../Pill";
 import StaffNav from "../StaffNav";
 import VisitTasks from "../VisitTasks";
 import { MoveList, moveLink } from "../WorkCalendar";
 import {
   API_URL, BILL_TO, TIME_ZONE, api, formatTime, getToken, label, rands,
-  type Appointment, type FrontDeskVisit, type Patient, type QueueEntry, type Role,
+  type Appointment, type FrontDeskVisit, type Patient, type Role,
 } from "@/lib/api";
 import { CANCEL_REASONS } from "@/lib/options";
 import { useStaff } from "@/lib/useStaff";
+import type { QueueRow, StaffAppointment } from "@/lib/visitFlow";
 
 const localDay = (d = new Date()) => d.toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
 const shiftDay = (day: string, n: number) => {
@@ -28,8 +30,8 @@ const NEXT_STEP: Record<string, { label: string; status: string } | undefined> =
 
 export default function ReceptionDashboard() {
   const me = useStaff();
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [queue, setQueue] = useState<QueueEntry[]>([]);
+  const [appointments, setAppointments] = useState<StaffAppointment[]>([]);
+  const [queue, setQueue] = useState<QueueRow[]>([]);
   const [error, setError] = useState("");
   const [day, setDay] = useState(localDay());
   const [cancelling, setCancelling] = useState<string | null>(null);
@@ -44,8 +46,8 @@ export default function ReceptionDashboard() {
   const load = useCallback(async () => {
     try {
       const [a, q] = await Promise.all([
-        api<Appointment[]>(`/appointments?day=${day}T10:00:00`),
-        api<QueueEntry[]>("/appointments/queue"),
+        api<StaffAppointment[]>(`/appointments?day=${day}T10:00:00`),
+        api<QueueRow[]>("/appointments/queue"),
       ]);
       setAppointments(a);
       setQueue(q);
@@ -113,7 +115,10 @@ export default function ReceptionDashboard() {
               {!isToday && <button className="small" style={{ flex: "0 0 auto" }} onClick={() => setDay(localDay())}>Today</button>}
             </span>
           </div>
-          <Link href="/book"><button>Book or add a walk-in</button></Link>
+          <span className="buttons">
+            <Link href="/checkin-poster">Check-in poster</Link>
+            <Link href="/book"><button>Book or add a walk-in</button></Link>
+          </span>
         </div>
         {error && <p className="alert">{error}</p>}
         {clinician && toReview > 0 && (
@@ -153,19 +158,21 @@ export default function ReceptionDashboard() {
           {clinician && <p className="muted">Call in sends the patient a message on their phone telling them where to go.</p>}
           {queue.length === 0 ? <p className="muted">Nobody waiting.</p> : (
             <table>
-              <thead><tr><th>Order</th><th>Patient</th><th>Status</th><th>Expected wait</th><th /></tr></thead>
+              <thead><tr><th>In line</th><th>Patient</th><th>Status</th><th>Expected wait</th><th /></tr></thead>
               <tbody>
-                {queue.map((q, i) => {
+                {queue.map((q) => {
                   const a = q.appointment;
                   const canCall = isNurse ? a.status === "checked_in" : ["checked_in", "ready_for_doctor"].includes(a.status);
                   return (
                     <tr key={a.id} className={`stripe s-${a.status}`}>
-                      <td>{i + 1}</td>
+                      <td>{q.place}</td>
                       <td><Link href={`/patients/${a.patient_id}`}>{q.patient_name}</Link>
                         {a.practitioner_name && <div className="muted">{a.practitioner_name}</div>}
-                        {a.called_by_name && a.status === "with_nurse" && <div className="muted">Called by {a.called_by_name}</div>}</td>
+                        {a.called_by_name && a.status === "with_nurse" && <div className="muted">Called by {a.called_by_name}</div>}
+                        {a.nurse_prep && a.status !== "with_doctor" && <div>Have ready: {a.nurse_prep}</div>}
+                        {a.holding_up && <div className="holding">Waiting for: {a.holding_up}</div>}</td>
                       <td><Pill s={a.status} /></td>
-                      <td>{q.estimated_wait_minutes === 0 ? "Next" : `About ${q.estimated_wait_minutes} min`}</td>
+                      <td>{q.estimated_wait_minutes === 0 ? "Any moment" : `About ${q.estimated_wait_minutes} min`}</td>
                       <td style={{ whiteSpace: "nowrap" }}>{clinician && (<>
                         {canCall && <button className="small" onClick={() => post(`/appointments/${a.id}/call`, { room: room || null })}>Call in</button>}{" "}
                         <Link href={`/consult/${a.id}`}>
@@ -201,9 +208,10 @@ export default function ReceptionDashboard() {
                   <tr className={`stripe s-${a.status}`}>
                     <td>{formatTime(a.starts_at)}</td>
                     <td><Link href={`/patients/${a.patient_id}`}>{a.patient_name}</Link>
-                      {a.has_medical_aid && !a.medical_aid_verified && !["completed", "cancelled", "no_show"].includes(a.status) && (
+                      {a.has_medical_aid && !a.medical_aid_verified && !a.holding_up && !["completed", "cancelled", "no_show"].includes(a.status) && (
                         <div><Link href={`/patients/${a.patient_id}#medical-aid`} className="pill s-pending">Medical aid not verified</Link></div>
-                      )}</td>
+                      )}
+                      {a.holding_up && <div className="holding">Waiting for: {a.holding_up}</div>}</td>
                     <td>{a.consultation_type}{a.practitioner_name && <div className="muted">{a.practitioner_name}</div>}</td>
                     <td><code>{a.reference}</code></td>
                     <td className="muted">{label(a.source)}</td>
@@ -236,7 +244,8 @@ export default function ReceptionDashboard() {
                         onClick={() => setVisitOpen(visitOpen === a.id ? null : a.id)}>{visitOpen === a.id ? "Hide tasks" : "Tasks and history"}</button>
                     </td>
                   </tr>
-                  {visitOpen === a.id && <tr><td colSpan={7}><VisitTasks appointmentId={a.id} /></td></tr>}
+                  {visitOpen === a.id && <tr><td colSpan={7}><HoldingUp appt={a} /><VisitTasks appointmentId={a.id} />
+                    {!["completed", "cancelled", "no_show"].includes(a.status) && <NursePrep key={a.nurse_prep} appt={a} onSaved={load} />}</td></tr>}
                   </Fragment>
                 );
               })}

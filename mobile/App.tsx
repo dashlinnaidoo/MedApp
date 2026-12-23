@@ -80,7 +80,7 @@ export default function App() {
         : <PatientSignIn onSignedIn={signedIn} onBack={() => choose(null)} onCreate={() => setSigningUp(true)} />;
   } else {
     screen = token
-      ? <DoctorHome token={token} onSignOut={signOut} />
+      ? <DoctorHome token={token} onSignOut={signOut} onToken={signedIn} />
       : <DoctorSignIn onSignedIn={signedIn} onBack={() => choose(null)} />;
   }
 

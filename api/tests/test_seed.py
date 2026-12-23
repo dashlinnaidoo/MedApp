@@ -36,3 +36,10 @@ def test_demo_data(tmp_path: Path):
         "SELECT kind FROM tasks WHERE dedupe_key LIKE 'conversation:%' AND status = 'open'"
     ).fetchall()
     assert sorted(keys) == [("medical_message",), ("patient_message",)]
+    # Waiting times for last week and today, always in the order they happen.
+    waits = con.execute("SELECT checked_in_at, with_nurse_at, ready_at, with_doctor_at, completed_at "
+                        "FROM appointments WHERE status = 'completed'").fetchall()
+    assert len(waits) >= 10 and all(list(w) == sorted(w) for w in waits if None not in w)
+    assert all(None not in w for w in waits if w[0])
+    assert con.execute("SELECT status, follow_up_on IS NOT NULL FROM referrals").fetchall() == [("issued", 1)]
+    assert con.execute("SELECT COUNT(*) FROM appointments WHERE nurse_prep IS NOT NULL").fetchone()[0] >= 2
