@@ -5,6 +5,7 @@ import Link from "next/link";
 import StaffNav from "../StaffNav";
 import BookingSetup from "./BookingSetup";
 import PatientAnswers from "./PatientAnswers";
+import ResetTwoStep from "./ResetTwoStep";
 import { DaysOff } from "../WorkCalendar";
 import { api, label, type DayOff, type Practice, type Role } from "@/lib/api";
 import { useStaff } from "@/lib/useStaff";
@@ -22,7 +23,6 @@ export default function StaffAdmin() {
   const [reg, setReg] = useState<StaffRow | null>(null);
   const [practice, setPractice] = useState<Practice | null>(null);
   const [closed, setClosed] = useState<DayOff[]>([]);
-  const [mfa, setMfa] = useState<{ secret: string; otpauth_uri: string } | null>(null);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
 
@@ -109,7 +109,7 @@ export default function StaffAdmin() {
           <h2>Staff</h2>
           <div className="table-wrap">
           <table>
-            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Registration</th><th>MFA</th><th /></tr></thead>
+            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Registration</th><th>Two-step sign-in</th><th /></tr></thead>
             <tbody>
               {rows.map((s) => (
                 <tr key={s.id} style={{ opacity: s.is_active ? 1 : 0.5 }}>
@@ -124,6 +124,7 @@ export default function StaffAdmin() {
                       {s.role === "doctor" && <Link href={`/calendar?staff=${s.id}`}><button className="small secondary">Calendar</button></Link>}
                       <button className="small secondary" onClick={() => setReg(s)}>Registration</button>
                     </>}
+                    {s.id !== me?.id && s.mfa_enabled && <ResetTwoStep person={s} onDone={(m) => { setMsg(m); load(); }} onError={setError} />}
                     {s.id !== me?.id && (
                       <button className="small secondary" onClick={async () => {
                         await api(`/staff/${s.id}`, { method: "PATCH", body: JSON.stringify({ is_active: !s.is_active }) });
@@ -186,19 +187,6 @@ export default function StaffAdmin() {
           <p><button type="submit">Add</button></p>
         </form>
 
-        <section className="card">
-          <h2>Your sign-in security</h2>
-          {!mfa ? (
-            <button onClick={async () => setMfa(await api("/auth/mfa/setup", { method: "POST" }))}>
-              Turn on authenticator app (MFA)</button>
-          ) : (
-            <>
-              <p>Add this key to Google Authenticator or Microsoft Authenticator (choose &quot;enter a setup key&quot;):</p>
-              <p><code style={{ fontSize: "1.2rem" }}>{mfa.secret}</code></p>
-              <p className="muted">From now on you&apos;ll need the 6-digit code from the app when you sign in.</p>
-            </>
-          )}
-        </section>
       </main>
     </>
   );

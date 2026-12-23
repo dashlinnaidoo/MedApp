@@ -39,7 +39,8 @@ def check(s: Settings | None = None) -> None:
         return
     found = problems(s)
     if found:
-        raise UnsafeSettings("\n- ".join(["These settings are not safe with ENVIRONMENT=production:", *found]))
+        lines = ["These settings are not safe with ENVIRONMENT=production:", *found]
+        raise UnsafeSettings("\n- ".join(lines))
     if s.sms_provider == "console":
         log.warning("SMS_PROVIDER is console, so no SMS is sent. "
                     "Patients without the app can't get a sign-in code.")

@@ -127,7 +127,10 @@ export type Role =
   | "doctor" | "receptionist" | "nurse" | "billing_admin" | "practice_manager" | "system_admin";
 
 export type Me = { id: string; practice_id: string; email: string; full_name: string; role: Role;
-  hpcsa_number?: string | null; qualification?: string | null };
+  hpcsa_number?: string | null; qualification?: string | null;
+  mfa_enabled?: boolean;
+  /** Two-step sign-in is required and they don't have it yet: nothing else works until they do. */
+  must_set_up_mfa?: boolean };
 /** Printed on prescriptions, medical certificates and invoices. */
 export type Practice = { id: string; name: string; bhf_practice_number: string | null; address: string | null;
   phone: string | null; email: string | null; vat_number: string | null };

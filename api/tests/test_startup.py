@@ -53,7 +53,8 @@ def test_a_misspelt_environment_is_an_error():
 
 def test_the_real_server_refuses():
     r = subprocess.run([sys.executable, "-m", "uvicorn", "app.main:app", "--port", "8198"],
-                       capture_output=True, text=True, timeout=60, env={"ENVIRONMENT": "production", "RUN_JOBS": "false"})
+                       capture_output=True, text=True, timeout=60,
+                       env={"ENVIRONMENT": "production", "RUN_JOBS": "false"})
     assert r.returncode != 0
     for name in ("JWT_SECRET", "CORS_ALLOW_LAN", "DATABASE_URL", "REQUIRE_STAFF_MFA"):
         assert name in r.stderr

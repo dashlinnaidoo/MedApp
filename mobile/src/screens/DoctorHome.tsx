@@ -6,11 +6,14 @@ import Consultation from "./Consultation";
 import DoctorPatient from "./DoctorPatient";
 import MyCalendar from "./MyCalendar";
 import Tasks from "./Tasks";
+import TwoStepSetup from "./TwoStepSetup";
 
 type QueueEntry = { appointment: Appointment; patient_name: string; estimated_wait_minutes: number | null };
 type Open = { kind: "patient" | "consult"; appt: Appointment } | null;
 
-export default function DoctorHome({ token, onSignOut }: { token: string; onSignOut: () => void }) {
+export default function DoctorHome({ token, onSignOut, onToken }: {
+  token: string; onSignOut: () => void; onToken: (token: string) => void;
+}) {
   const [me, setMe] = useState<Staff | null>(null);
   const [appts, setAppts] = useState<Appointment[]>([]);
   const [queue, setQueue] = useState<QueueEntry[]>([]);
@@ -29,7 +32,7 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
       const m = await api<Staff>("/auth/me", {}, token);
       setMe(m);
       // Billing staff don't work from the day list; they get a link to billing instead.
-      if (m.role === "billing_admin") return;
+      if (m.role === "billing_admin" || m.must_set_up_mfa) return;
       const [a, q] = await Promise.all([
         api<Appointment[]>("/appointments", {}, token),
         api<QueueEntry[]>("/appointments/queue", {}, token),
@@ -54,6 +57,8 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
     const ping = setInterval(() => ws.readyState === 1 && ws.send("ping"), 25_000);
     return () => { clearInterval(ping); ws.close(); };
   }, [load, token]);
+
+  if (me?.must_set_up_mfa) return <TwoStepSetup token={token} onDone={onToken} onSignOut={onSignOut} />;
 
   const back = () => { setOpen(null); load(); };
   if (open?.kind === "consult") return <Consultation token={token} appointment={open.appt} role={me?.role ?? "doctor"} onBack={back} />;

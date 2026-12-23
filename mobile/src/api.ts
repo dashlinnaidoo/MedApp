@@ -33,7 +33,9 @@ export type Patient = {
   allergies?: string[]; chronic_conditions?: string[];
 };
 
-export type Staff = { id: string; full_name: string; role: string; email: string };
+export type Staff = { id: string; full_name: string; role: string; email: string;
+  /** Two-step sign-in is required and they don't have it yet: nothing else works until they do. */
+  must_set_up_mfa?: boolean };
 
 // Tokens live in the phone's secure keychain, not plain storage. Patient and
 // doctor sessions are kept apart so a shared phone can't mix them up.

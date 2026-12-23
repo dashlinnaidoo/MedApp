@@ -79,6 +79,7 @@ export default function StaffNav({ me }: { me: Me | null }) {
         <div className="who">
           <strong>{me.full_name}</strong>
           <span>{nice(me.role)}</span><br />
+          <Link href="/two-step">Sign-in security</Link>{" · "}
           <a href="#" onClick={(e) => { e.preventDefault(); setToken(null); router.push("/"); }}>Sign out</a>
         </div>
       )}
