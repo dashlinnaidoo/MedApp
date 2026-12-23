@@ -39,7 +39,7 @@ export default function ClinicalPanel({ patientId, onUse }: { patientId: string;
           {now.length === 0 && <p className="muted">None that we know of.</p>}
           {now.map((m) => <MedicineRow key={m.prescription.medicine} m={m} allergies={s.allergies} onUse={onUse} />)}
           {past.length > 0 && (
-            <details><summary>Earlier medicine ({past.length})</summary>
+            <details open={now.length === 0}><summary>Earlier medicine ({past.length})</summary>
               {past.map((m) => <MedicineRow key={m.prescription.medicine} m={m} allergies={s.allergies} onUse={onUse} />)}</details>
           )}
 

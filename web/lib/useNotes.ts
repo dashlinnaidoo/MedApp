@@ -169,6 +169,8 @@ export function useNotes<T extends Notes>({ call, fields, limits }: { call: Call
   return {
     saved, draft, state, clashes, news, left, set, show, save, refresh, choose,
     unsaved: unsaved || left.length > 0,
+    /** Everything is saved, except a vital sign that is half typed or can't be right. */
+    checkVitals: unsaved && !Object.keys(pending(saved, draft)).length,
     latest: () => now.current.saved,
     /** After signing in again. */
     resume: () => { setState({ kind: "ready" }); return save({}, true); },

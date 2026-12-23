@@ -89,7 +89,7 @@ function Letter({ r, onChanged }: { r: Referral; onChanged: () => void }) {
 
   if (r.status !== "draft") return (
     <p className="rx"><strong>{to}</strong> <span className="pill s-completed">Issued</span>{" "}
-      <Link href={`/referral/${r.id}`} target="_blank">Print the letter</Link>
+      <Link href={`/referral/${r.id}`}>Print the letter</Link>
       <br /><span className="muted">Issued {r.issued_at && formatDate(r.issued_at)}{r.follow_up_on && `. We ask whether they were seen from ${formatDay(r.follow_up_on)}`}.</span></p>
   );
   return (

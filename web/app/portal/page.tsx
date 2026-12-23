@@ -56,10 +56,10 @@ export default function Portal() {
   const signOut = useCallback(() => { sessionStorage.removeItem(KEY); setTok(null); }, []);
   const arrived = useCallback(() => setArrivals((n) => n + 1), []);
 
-  if (!token) return (<>
+  if (!token) return (<div className={arriving ? "arriving" : undefined}>
     {arriving && <ArriveWithCode />}
     <SignIn onToken={(t) => { sessionStorage.setItem(KEY, t); setTok(t); }} />
-  </>);
+  </div>);
 
   return (
     <main style={{ maxWidth: 720 }}>

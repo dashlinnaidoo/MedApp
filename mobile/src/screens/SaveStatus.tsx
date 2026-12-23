@@ -30,13 +30,15 @@ function words(field: string, v: unknown): string {
 }
 
 /** One line that stays at the top of the screen: are the notes saved? */
-export function SaveLine({ state, unsaved, signed, clashes }: { state: SaveState; unsaved: boolean; signed: boolean; clashes: Clash[] }) {
-  const wrong = clashes.length > 0 || state.kind === "failed" || state.kind === "signed-out";
+export function SaveLine({ state, unsaved, checkVitals, signed, clashes, left }: { state: SaveState; unsaved: boolean; checkVitals: boolean; signed: boolean; clashes: Clash[]; left: Clash[] }) {
+  const wrong = clashes.length > 0 || left.length > 0 || state.kind === "failed" || state.kind === "signed-out";
   const line = clashes.length ? "Not saved: choose which text to keep, at the top of this page."
     : state.kind === "signed-out" ? "Not saved: sign in again at the top of this page."
+    : left.length ? "This visit was signed before your text was saved. It is at the top of this page."
     : state.kind === "failed" ? `Not saved. ${state.message}${state.retry ? " Trying again by itself." : ""}`
     : state.kind === "saving" ? "Saving…"
     : signed ? (unsaved ? "This record is signed. Give a reason to save your change." : "")
+    : checkVitals ? "Not saved yet: check the numbers under Vitals. Everything else is saved."
     : unsaved ? "Not saved yet" : state.kind === "saved" ? `Saved at ${time(state.at.toISOString())}` : "Notes save by themselves while you type.";
   if (!line) return null;
   return (

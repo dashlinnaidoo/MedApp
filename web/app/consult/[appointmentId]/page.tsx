@@ -187,7 +187,7 @@ export default function ConsultationScreen() {
           <p className="alert"><strong>Allergies:</strong> {patient.allergies.join(", ")}</p>
         )}
         {prep && !signed && <p className="notice"><strong>Have ready:</strong> {prep}</p>}
-        {me && <SaveStatus me={me} state={notes.state} unsaved={notes.unsaved} signed={signed} clashes={notes.clashes} news={notes.news}
+        {me && <SaveStatus me={me} state={notes.state} unsaved={notes.unsaved} checkVitals={notes.checkVitals} signed={signed} clashes={notes.clashes} news={notes.news}
           left={notes.left} onChoose={notes.choose} onSignedIn={notes.resume} onDismissNews={notes.dismissNews} onDismissLeft={notes.dismissLeft} />}
         {error && <p className="alert">{error}</p>}
         {msg && <p className="ok">{msg}</p>}

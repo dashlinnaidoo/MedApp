@@ -32,20 +32,22 @@ function words(field: string, v: unknown): string {
  * Whether the notes are saved, and everything that can stop them: another screen changed the
  * same box, the sign-in ran out, no connection, or the visit was signed somewhere else.
  */
-export default function SaveStatus({ me, state, unsaved, signed, clashes, news, left, onChoose, onSignedIn, onDismissNews, onDismissLeft }: {
-  me: Me; state: SaveState; unsaved: boolean; signed: boolean; clashes: Clash[]; news: string[]; left: Clash[];
+export default function SaveStatus({ me, state, unsaved, checkVitals, signed, clashes, news, left, onChoose, onSignedIn, onDismissNews, onDismissLeft }: {
+  me: Me; state: SaveState; unsaved: boolean; checkVitals: boolean; signed: boolean; clashes: Clash[]; news: string[]; left: Clash[];
   onChoose: (clash: Clash, value: unknown) => void; onSignedIn: () => void; onDismissNews: () => void; onDismissLeft: () => void;
 }) {
   const line = clashes.length ? "Not saved: choose which text to keep." : state.kind === "saving" ? "Saving…"
     : state.kind === "signed-out" ? "Not saved: you are signed out."
+    : left.length ? "This visit was signed before your text was saved."
     : state.kind === "failed" ? `Not saved. ${state.message}${state.retry ? " Trying again by itself." : ""}`
     : signed ? (unsaved ? "This record is signed. Give a reason to save your change." : "")
+    : checkVitals ? "Not saved yet: check the numbers under Vitals. Everything else is saved."
     : unsaved ? "Not saved yet" : state.kind === "saved" ? `Saved at ${formatTime(state.at.toISOString())}` : "Notes save by themselves while you type.";
-  const wrong = clashes.length > 0 || state.kind === "failed" || state.kind === "signed-out";
+  const wrong = clashes.length > 0 || left.length > 0 || state.kind === "failed" || state.kind === "signed-out";
   return (
     <>
       {line && <p className={`save-line ${wrong ? "error" : "muted"}`} role="status">{line}
-        {(clashes.length > 0 || state.kind === "signed-out") && <>{" "}<button className="link"
+        {(clashes.length > 0 || left.length > 0 || state.kind === "signed-out") && <>{" "}<button className="link"
           onClick={() => document.querySelector(".clash")?.scrollIntoView({ block: "center" })}>Show me</button></>}</p>}
       {state.kind === "signed-out" && <SignInAgain me={me} onDone={onSignedIn} />}
       {clashes.length > 0 && (

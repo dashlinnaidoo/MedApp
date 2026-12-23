@@ -202,7 +202,7 @@ export default function Consultation({ token, appointment, role, email, changed,
   }
 
   return (<>
-    <SaveLine state={notes.state} unsaved={notes.unsaved} signed={signed} clashes={notes.clashes} />
+    <SaveLine state={notes.state} unsaved={notes.unsaved} checkVitals={notes.checkVitals} signed={signed} clashes={notes.clashes} left={notes.left} />
     {/* While it is being signed nothing can be typed, so nothing can be left out. */}
     <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled" pointerEvents={busy ? "none" : "auto"}>
       <Header eyebrow={signed ? "Signed consultation" : isDoctor ? "Consultation" : "Nursing observations"}

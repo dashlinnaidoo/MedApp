@@ -172,7 +172,7 @@ export default function DoctorHome({ token, onSignOut, onToken }: { token: strin
               {!!appt.practitioner_name && <Text style={s.muted}>For {appt.practitioner_name}</Text>}
               <Text style={s.muted}>Booked {time(appt.starts_at)}, {q.estimated_wait_minutes ? `about ${q.estimated_wait_minutes} min to wait` : "can be seen now"}</Text>
               {!!appt.nurse_prep && <Text style={s.body}>Have ready: {appt.nurse_prep}</Text>}
-              {!!appt.holding_up && <Text style={[s.bold, { color: c.waiting }]}>Waiting for: {appt.holding_up}</Text>}
+              {!!appt.holding_up && <Text style={[s.bold, { color: c.waiting }]}>{appt.holding_up}</Text>}
             </Pressable>
             {isClinical && (
               <View style={[s.row, { flexWrap: "wrap" }]}>

@@ -170,7 +170,7 @@ export default function ReceptionDashboard() {
                         {a.practitioner_name && <div className="muted">{a.practitioner_name}</div>}
                         {a.called_by_name && a.status === "with_nurse" && <div className="muted">Called by {a.called_by_name}</div>}
                         {a.nurse_prep && a.status !== "with_doctor" && <div>Have ready: {a.nurse_prep}</div>}
-                        {a.holding_up && <div className="holding">Waiting for: {a.holding_up}</div>}</td>
+                        {a.holding_up && <div className="holding">{a.holding_up}</div>}</td>
                       <td><Pill s={a.status} /></td>
                       <td>{q.estimated_wait_minutes === 0 ? "Any moment" : `About ${q.estimated_wait_minutes} min`}</td>
                       <td style={{ whiteSpace: "nowrap" }}>{clinician && (<>
@@ -211,7 +211,7 @@ export default function ReceptionDashboard() {
                       {a.has_medical_aid && !a.medical_aid_verified && !a.holding_up && !["completed", "cancelled", "no_show"].includes(a.status) && (
                         <div><Link href={`/patients/${a.patient_id}#medical-aid`} className="pill s-pending">Medical aid not verified</Link></div>
                       )}
-                      {a.holding_up && <div className="holding">Waiting for: {a.holding_up}</div>}</td>
+                      {a.holding_up && <div className="holding">{a.holding_up}</div>}</td>
                     <td>{a.consultation_type}{a.practitioner_name && <div className="muted">{a.practitioner_name}</div>}</td>
                     <td><code>{a.reference}</code></td>
                     <td className="muted">{label(a.source)}</td>
