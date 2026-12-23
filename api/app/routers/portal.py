@@ -166,7 +166,7 @@ def request_code(body: OtpRequestIn, request: Request, db: DB):
         if not sent:
             send_sms(db, p, mobile, text)
         db.commit()
-        if get_settings().sms_provider == "console":
+        if get_settings().shows_codes:
             out.dev_code = code
     return out
 

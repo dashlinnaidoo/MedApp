@@ -81,6 +81,8 @@ def wipe(db) -> None:
 
 
 def run(reset: bool = False) -> None:
+    if not get_settings().is_demo:
+        sys.exit("Demo people and passwords are never added with ENVIRONMENT=production.")
     if engine.url.get_backend_name() == "sqlite":
         prepare_sqlite()
     db = SessionLocal()

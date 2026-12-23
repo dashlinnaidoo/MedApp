@@ -76,7 +76,7 @@ def request_code(body: OtpRequestIn, request: Request, db: DB):
     send_sms(db, stub, mobile, f"Your MediFlow code is {code}. It expires in 10 minutes.")
     db.commit()
     out = CodeRequestOut(detail="We've sent a code to your phone.")
-    if get_settings().sms_provider == "console":
+    if get_settings().shows_codes:
         out.dev_code = code
     return out
 

@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -6,6 +7,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
+    # "production" refuses to start with settings meant for trying the app out
+    # (see startup.py), and never shows sign-in codes on screen or in the log.
+    environment: Literal["development", "production"] = "development"
     database_url: str = "sqlite:///./mediflow-dev.db"
     jwt_secret: str = "dev-only-secret-change-me-before-deploying"
     # Staff sessions time out automatically (spec section 9).
@@ -47,6 +51,15 @@ class Settings(BaseSettings):
     # add to X-Forwarded-For. 0: that header is ignored, since anyone can send it.
     # Set this when there is one, or everybody seems to come from one address.
     trusted_proxies: int = 0
+
+    @property
+    def is_demo(self) -> bool:
+        return self.environment != "production"
+
+    @property
+    def shows_codes(self) -> bool:
+        """Sign-in codes on screen, instead of a real SMS."""
+        return self.sms_provider == "console" and self.is_demo
 
     @property
     def cors_origin_list(self) -> list[str]:

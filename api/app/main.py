@@ -5,7 +5,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import jobs
+from . import jobs, startup
 from .config import get_settings
 from .db import engine, prepare_sqlite
 from .errors import validation_handler
@@ -42,6 +42,7 @@ LAN_ORIGINS = (r"^https?://(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    startup.check()
     # Quick-look mode with SQLite creates tables automatically. PostgreSQL
     # databases are managed by Alembic migrations: `alembic upgrade head`.
     if engine.url.get_backend_name() == "sqlite":
