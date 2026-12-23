@@ -83,7 +83,7 @@ function Notices({ token, tabs, onNotice, onDone }: {
             <Text style={s.small}>{shortWhen(m.created_at)}</Text>
             <Text style={s.body}>
               {m.body.split(/(https?:\/\/\S+)/).map((part, i) => (i % 2
-                ? <Text key={i} style={s.link} accessibilityRole="link" onPress={() => Linking.openURL(part).catch(() => {})}>{part.includes("/prepare/") ? "get ready on the website" : part.includes("/portal?") ? "choose a time on the website" : "calendar link"}</Text>
+                ? <Text key={i} style={s.link} accessibilityRole="link" onPress={() => Linking.openURL(part).catch(() => {})}>{part.includes("/prepare/") ? "get ready on the website" : part.includes("/portal?") ? "open the booking page on the website" : "calendar link"}</Text>
                 : part))}
             </Text>
             {!!opens && <Button title={opens.title} variant="secondary" onPress={() => onNotice(m)} />}

@@ -21,7 +21,7 @@ export default function AutomaticMessages() {
     setBusy(true); setError(""); setSaved("");
     try {
       const now = await api<Switches>("/practice/messages", { method: "PUT", body: JSON.stringify({ ...on, [k]: !on![k] }) });
-      setOn(now); setSaved(`${title} is now ${now[k] ? "on" : "off"}.`);
+      setOn(now); setSaved(`Saved. “${title}” is turned ${now[k] ? "on" : "off"}.`);
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }

@@ -149,7 +149,7 @@ function Messages({ token, onOpen }: { token: string; onOpen: (m: PortalMessage)
 /** Links in messages, shown as words instead of a long address. */
 function WithLinks({ text }: { text: string }) {
   return <>{text.split(/(https?:\/\/\S+)/).map((part, i) => (
-    i % 2 ? <a key={i} href={part}>{part.includes("/prepare/") ? "get ready here" : part.includes("/portal?") ? "choose a time" : "calendar link"}</a> : part))}</>;
+    i % 2 ? <a key={i} href={part}>{part.includes("/prepare/") ? "get ready here" : part.includes("/portal?") ? "open the booking page" : "calendar link"}</a> : part))}</>;
 }
 
 function SignIn({ onToken }: { onToken: (t: string) => void }) {

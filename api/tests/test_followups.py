@@ -11,6 +11,7 @@ from app.models import (
     Appointment,
     AppointmentStatus,
     BookingSource,
+    Consultation,
     Invoice,
     OutboundMessage,
     RepeatRequest,
@@ -270,12 +271,12 @@ def everything(client, h, db):
         created_at=NOON - timedelta(days=9),
     )
     account(client, h, db, 95)
-    # That visit was today, so it would make the follow-up out of date.
-    db.query(Appointment).filter_by(patient_id=h["sarah_id"]).delete()
-    from app.models import Consultation
-
+    # That visit was long before the one whose follow-up is due.
+    before = NOON - timedelta(days=95)
     for c in db.query(Consultation).filter(Consultation.follow_up_due.is_(None)):
-        c.signed_at = NOON - timedelta(days=95)
+        c.signed_at = before
+    for a in db.query(Appointment).filter_by(patient_id=h["sarah_id"]):
+        a.starts_at = before
     db.commit()
 
 

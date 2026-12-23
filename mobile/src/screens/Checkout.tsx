@@ -27,7 +27,7 @@ export default function VisitCheckout({ id, token, onBook, onRepeats, onAsked, o
   return (
     <ScrollView contentContainerStyle={s.pad}>
       <Header title={v?.kind === "repeat" ? "Repeat prescription" : "Your visit"}
-        subtitle={v ? `${longDay(v.seen_on)}. ${v.patient_name}, seen by ${v.doctor_name}.` : undefined} />
+        subtitle={v ? `${longDay(v.seen_on)}. ${v.patient_name}, ${v.kind === "repeat" ? "approved" : "seen"} by ${v.doctor_name}.` : undefined} />
       {!!error && <Text style={s.error} accessibilityRole="alert">{error}</Text>}
       {!v && !error && <ActivityIndicator color={c.primary} />}
       {!!v?.updated_at && <Text style={s.notice}>Updated {shortWhen(v.updated_at)}. The doctor changed something after the visit. This shows the latest.</Text>}

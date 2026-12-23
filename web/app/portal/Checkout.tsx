@@ -26,7 +26,7 @@ export default function VisitCheckout({ id, token, onBack, onBook, onRepeats, on
       {!v && !error && <p className="muted">Loading…</p>}
       {v && (<>
         <h2 style={{ fontSize: "1.5rem", marginBottom: 0 }}>{v.kind === "repeat" ? "Repeat prescription" : "Visit"} on {formatDate(v.seen_on)}</h2>
-        <p className="muted">{v.patient_name}, seen by {v.doctor_name}</p>
+        <p className="muted">{v.patient_name}, {v.kind === "repeat" ? "approved" : "seen"} by {v.doctor_name}</p>
         {v.updated_at && <p className="notice" role="status"><strong>Updated {formatWhen(v.updated_at)}.</strong> The doctor changed something after the visit. This page shows the latest.</p>}
 
         {v.summary && <section className="card"><h2>What the doctor said</h2><p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{v.summary}</p></section>}
