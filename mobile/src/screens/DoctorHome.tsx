@@ -1,43 +1,54 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Linking, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { API_URL, CLINICAL, WEB_URL, api, time, type Appointment, type Staff, type StaffResult } from "../api";
 import { Button, Header, STATUS, StatusPill, c, s } from "../ui";
 import Consultation from "./Consultation";
 import DoctorPatient from "./DoctorPatient";
 import MyCalendar from "./MyCalendar";
+import Tasks from "./Tasks";
+import type { QueueRow } from "../visitFlow";
+import TwoStepSetup from "./TwoStepSetup";
 
-type QueueEntry = { appointment: Appointment; patient_name: string; estimated_wait_minutes: number | null };
 type Open = { kind: "patient" | "consult"; appt: Appointment } | null;
 
-export default function DoctorHome({ token, onSignOut }: { token: string; onSignOut: () => void }) {
+export default function DoctorHome({ token, onSignOut, onToken }: {
+  token: string; onSignOut: () => void; onToken: (token: string) => void;
+}) {
   const [me, setMe] = useState<Staff | null>(null);
   const [appts, setAppts] = useState<Appointment[]>([]);
-  const [queue, setQueue] = useState<QueueEntry[]>([]);
+  const [queue, setQueue] = useState<QueueRow[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [open, setOpen] = useState<Open>(null);
+  const writing = useRef(false);
+  writing.current = open?.kind === "consult";
   const [toReview, setToReview] = useState<StaffResult[]>([]);
   const [calendar, setCalendar] = useState(false);
   const [toMove, setToMove] = useState(0);
   const [callError, setCallError] = useState("");
+  const [tasksOpen, setTasksOpen] = useState(false);
+  const [toDo, setToDo] = useState(0);
+  const [changed, setChanged] = useState(0);
 
   const load = useCallback(async () => {
     try {
       const m = await api<Staff>("/auth/me", {}, token);
       setMe(m);
       // Billing staff don't work from the day list; they get a link to billing instead.
-      if (m.role === "billing_admin") return;
+      if (m.role === "billing_admin" || m.must_set_up_mfa) return;
       const [a, q] = await Promise.all([
         api<Appointment[]>("/appointments", {}, token),
-        api<QueueEntry[]>("/appointments/queue", {}, token),
+        api<QueueRow[]>("/appointments/queue", {}, token),
       ]);
       setAppts(a); setQueue(q);
       if (m.role === "doctor") api<Appointment[]>("/appointments/to-move", {}, token).then((r) => setToMove(r.length)).catch(() => {});
       if (CLINICAL.includes(m.role)) {
+        api<{ mine: number }>("/tasks/summary", {}, token).then((r) => setToDo(r.mine)).catch(() => {});
         api<StaffResult[]>("/results/unreviewed", {}, token).then(setToReview).catch(() => {});
       }
     } catch (e) {
       // Staff sessions time out after 30 minutes for security.
-      if ((e as { status?: number }).status === 401) onSignOut();
+      // Not while notes are open: that screen asks for the password again, so nothing typed is lost.
+      if ((e as { status?: number }).status === 401 && !writing.current) onSignOut();
     }
   }, [token, onSignOut]);
 
@@ -45,16 +56,25 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
     load();
     // Live waiting-room updates, same as the reception screen.
     const ws = new WebSocket(`${API_URL.replace(/^http/, "ws")}/ws/queue?token=${token}`);
-    ws.onmessage = () => load();
+    ws.onmessage = () => { load(); setChanged((n) => n + 1); };
     const ping = setInterval(() => ws.readyState === 1 && ws.send("ping"), 25_000);
     return () => { clearInterval(ping); ws.close(); };
   }, [load, token]);
 
-  const back = () => { setOpen(null); load(); };
-  if (open?.kind === "consult") return <Consultation token={token} appointment={open.appt} role={me?.role ?? "doctor"} onBack={back} />;
+  if (me?.must_set_up_mfa) return <TwoStepSetup token={token} onDone={onToken} onSignOut={onSignOut} />;
+
+  const back = () => { writing.current = false; setOpen(null); load(); };
+  if (open?.kind === "consult") return <Consultation token={token} appointment={open.appt} role={me?.role ?? "doctor"} email={me?.email ?? ""}
+    changed={changed} onToken={onToken} onBack={back} />;
   if (open?.kind === "patient") {
     return <DoctorPatient token={token} appointment={open.appt} role={me?.role ?? "doctor"} onBack={back}
       onConsult={() => setOpen({ kind: "consult", appt: open.appt })} />;
+  }
+
+  if (tasksOpen) {
+    return <Tasks token={token} changed={changed} onBack={() => { setTasksOpen(false); load(); }}
+      onPatient={(t) => setOpen({ kind: "patient", appt: { id: "", patient_id: t.patient_id!, practitioner_id: null,
+        starts_at: t.due_at ?? new Date().toISOString(), consultation_type: t.title, status: "results", reference: "", patient_name: t.patient_name } })} />;
   }
 
   if (calendar && me) return <MyCalendar token={token} staffId={me.id} onBack={() => { setCalendar(false); load(); }} />;
@@ -120,6 +140,10 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
         </View>
       ))}
 
+      {isClinical && (
+        <Button title={toDo ? `My tasks (${toDo})` : "My tasks"} variant={toDo ? "primary" : "secondary"} onPress={() => setTasksOpen(true)} />
+      )}
+
       {isClinical && toReview.length > 0 && (
         <>
           <Text style={s.h2}>Results to review</Text>
@@ -139,7 +163,7 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
       <Text style={s.h2}>Waiting room</Text>
       {queue.length === 0 && <Text style={s.muted}>Nobody is waiting. New arrivals appear here by themselves.</Text>}
       {!!callError && <Text style={s.error}>{callError}</Text>}
-      {queue.map((q, i) => {
+      {queue.map((q) => {
         const appt = { ...q.appointment, patient_name: q.patient_name };
         const canCall = isNurse ? appt.status === "checked_in"
           : isDoctor && ["checked_in", "ready_for_doctor"].includes(appt.status);
@@ -147,11 +171,13 @@ export default function DoctorHome({ token, onSignOut }: { token: string; onSign
           <View key={appt.id} style={[s.listItem, { borderLeftColor: STATUS[appt.status]?.fg ?? c.line, gap: 8 }]}>
             <Pressable accessibilityRole="button" onPress={() => setOpen({ kind: "patient", appt })}>
               <View style={[s.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
-                <Text style={[s.bold, { flexShrink: 1 }]}>{i + 1}. {q.patient_name}</Text>
+                <Text style={[s.bold, { flexShrink: 1 }]}>{q.place}. {q.patient_name}</Text>
                 <StatusPill status={appt.status} />
               </View>
               {!!appt.practitioner_name && <Text style={s.muted}>For {appt.practitioner_name}</Text>}
-              <Text style={s.muted}>Booked {time(appt.starts_at)}, waiting about {q.estimated_wait_minutes ?? 0} min</Text>
+              <Text style={s.muted}>Booked {time(appt.starts_at)}, {q.estimated_wait_minutes ? `about ${q.estimated_wait_minutes} min to wait` : "can be seen now"}</Text>
+              {!!appt.nurse_prep && <Text style={s.body}>Have ready: {appt.nurse_prep}</Text>}
+              {!!appt.holding_up && <Text style={[s.bold, { color: c.waiting }]}>{appt.holding_up}</Text>}
             </Pressable>
             {isClinical && (
               <View style={[s.row, { flexWrap: "wrap" }]}>

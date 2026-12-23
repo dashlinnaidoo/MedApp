@@ -5,23 +5,42 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
+from . import jobs, startup
 from .config import get_settings
 from .db import engine, prepare_sqlite
 from .errors import validation_handler
 from .realtime import hub
 from .routers import (
     appointments,
+    arrival,
     auth,
     billing,
+    booking_setup,
     checkin,
+    checkout,
+    claims,
+    clinical_summary,
     consultations,
+    conversations,
     documents,
+    expected,
+    messages,
+    mfa,
     patients,
     portal,
+    practice_answers,
+    practice_messages,
+    prepare,
+    readiness,
+    referrals,
+    repeats,
     results,
     signup,
     staff,
+    tasks,
+    visit_flow,
     visits,
+    waitlist,
 )
 
 # localhost and private network addresses (home and office Wi-Fi), any port.
@@ -31,11 +50,15 @@ LAN_ORIGINS = (r"^https?://(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    startup.check()
     # Quick-look mode with SQLite creates tables automatically. PostgreSQL
     # databases are managed by Alembic migrations: `alembic upgrade head`.
     if engine.url.get_backend_name() == "sqlite":
         prepare_sqlite()
+    stop_jobs = jobs.start_thread() if get_settings().run_jobs else None
     yield
+    if stop_jobs:
+        stop_jobs()
 
 
 app = FastAPI(
@@ -57,8 +80,11 @@ app.add_middleware(
 )
 
 for r in (auth, staff, patients, appointments, checkin, consultations, billing, documents, results, signup,
-          portal, visits):
+          portal, visits, tasks, messages, claims, booking_setup, waitlist, prepare, readiness, conversations,
+          practice_answers, visit_flow, arrival, clinical_summary, referrals, mfa,
+          practice_messages, checkout, repeats, expected):
     app.include_router(r.router)
+app.include_router(conversations.portal_router)
 
 
 @app.get("/health", tags=["ops"])
@@ -75,7 +101,7 @@ async def queue_socket(ws: WebSocket, token: str):
     except jwt.PyJWTError:
         await ws.close(code=4401)
         return
-    if payload.get("scope") == "patient":
+    if payload.get("scope"):  # patients, and links to get ready for a visit
         await ws.close(code=4403)
         return
     practice_id = payload["practice_id"]

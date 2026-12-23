@@ -1,14 +1,18 @@
-import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Alert, AppState, Keyboard, Pressable, ScrollView, Text, View } from "react-native";
 import { allergyClash } from "../allergies";
 import { api, type Appointment, type Patient } from "../api";
 import { ScanForm, uploadDoc, KIND, type Doc } from "../documents";
 import { FOLLOW_UPS, RX_DOSES, RX_DURATIONS, RX_FREQUENCIES, SICK_NOTE_DAYS } from "../options";
+import { badVitals } from "../notes";
 import { Button, Field, Header, Pick, Section, c, s } from "../ui";
+import { useNotes, type SaveResult } from "../useNotes";
+import type { Rx, StaffAppointment } from "../visitFlow";
+import ClinicalSummary from "./ClinicalSummary";
+import { SaveLine, SaveProblems, SignInAgain } from "./SaveStatus";
 
 type Code = { code: string; description: string };
 type Tariff = { code: string; description: string; amount_cents: number };
-type Rx = { medicine: string; dose: string; frequency?: string; duration?: string; instructions: string };
 type Consult = {
   id: string; status: "draft" | "signed"; version: number; patient_id: string;
   vitals: Record<string, number | null>; symptoms: string; examination: string;
@@ -35,6 +39,14 @@ const VITALS: [string, string, number, number][] = [
   ["weight_kg", "Weight kg", 0.3, 400], ["glucose_mmol", "Glucose mmol/L", 0.5, 50],
 ];
 
+const LIMITS = { ...Object.fromEntries(VITALS.map(([k, , lo, hi]) => [k, [lo, hi] as const])), height_cm: [20, 250] as const };
+/** What was typed as a number. Something that isn't a number is -1, which is never saved. */
+const asNumber = (text: string | undefined) => {
+  if (!text?.trim()) return null;
+  const x = Number(text.replace(",", "."));
+  return Number.isNaN(x) ? -1 : x;
+};
+
 function vitalProblem(k: string, text: string | undefined): string | null {
   const row = VITALS.find((v) => v[0] === k);
   if (!row || !text || !text.trim()) return null;
@@ -44,13 +56,22 @@ function vitalProblem(k: string, text: string | undefined): string | null {
 }
 const DOCTOR_FIELDS = ["vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan",
   "prescriptions", "follow_up", "sick_note_days", "sick_note_from", "notes", "patient_summary", "bill_to",
-  "billing_note", "procedures_note"] as const;
+  "billing_note", "procedures_note"];
+const NURSE_FIELDS = ["vitals", "symptoms"];
 
-export default function Consultation({ token, appointment, role, onBack }: {
-  token: string; appointment: Appointment; role: string; onBack: () => void;
+export default function Consultation({ token, appointment, role, email, changed, onBack, onToken }: {
+  token: string; appointment: Appointment; role: string; email: string; onBack: () => void;
+  /** Goes up when another screen changed something. */
+  changed: number; onToken: (token: string) => void;
 }) {
-  const [saved, setSaved] = useState<Consult | null>(null);
-  const [d, setD] = useState<Consult | null>(null);
+  const isDoctor = role === "doctor";
+  // The newest sign-in, also right after signing in again on this page.
+  const live = useRef(token);
+  useEffect(() => { live.current = token; }, [token]);
+  const call = useCallback(<R,>(path: string, init?: { method?: string; body?: string }) => api<R>(path, init, live.current), []);
+  const notes = useNotes<Consult>({ call, fields: isDoctor ? DOCTOR_FIELDS : NURSE_FIELDS, limits: LIMITS });
+  const { saved, draft: d, set, show, refresh, latest } = notes;
+  const [prep, setPrep] = useState("");
   const [vitalsText, setVitalsText] = useState<Record<string, string>>({});
   const [tariffs, setTariffs] = useState<Tariff[]>([]);
   const [q, setQ] = useState("");
@@ -61,15 +82,33 @@ export default function Consultation({ token, appointment, role, onBack }: {
   const [allergies, setAllergies] = useState<string[] | null>(null);
   // Buttons wait for the last tap to finish, so a double tap can't sign twice.
   const [busy, setBusy] = useState(false);
-  const isDoctor = role === "doctor";
   const [scanning, setScanning] = useState(false);
   const [scans, setScans] = useState<Doc[]>([]);
 
+  // Vital signs are typed as text ("36,"), and follow the notes when another screen changes them.
   useEffect(() => {
+    if (!d) return;
+    setVitalsText((was) => Object.fromEntries([...new Set([...Object.keys(was), ...Object.keys(d.vitals)])].map((k) => {
+      const v = d.vitals[k] ?? null;
+      return [k, asNumber(was[k]) === v ? was[k] ?? "" : v == null || v === -1 ? "" : String(v)];
+    })));
+  }, [d?.vitals]);
+
+  useEffect(() => { refresh(); }, [changed, refresh]);
+  const keep = useRef(() => {});
+  keep.current = () => { if (saved?.status === "draft" && notes.unsaved && !notes.clashes.length) notes.save({}, true); };
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (now) => { if (now === "active") refresh(); else keep.current(); });
+    return () => sub.remove();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (latest()) return; // signed in again: what was typed stays
+    api<StaffAppointment>(`/appointments/${appointment.id}`, {}, token).then((a) => setPrep(a.nurse_prep ?? "")).catch(() => {});
     api<Consult>("/consultations", { method: "POST", body: JSON.stringify({ appointment_id: appointment.id }) }, token)
       .then((x) => {
         if (isDoctor) api<Doc[]>(`/patients/${x.patient_id}/documents?consultation_id=${x.id}`, {}, token).then(setScans).catch(() => {});
-        setSaved(x); setD(x); setVitalsText(Object.fromEntries(Object.entries(x.vitals).map(([k, v]) => [k, v == null ? "" : String(v)]))); })
+        show(x); })
       .catch((e) => setError(e.message));
     if (isDoctor) api<Tariff[]>("/tariffs", {}, token).then(setTariffs).catch(() => {});
   }, [appointment.id, token, isDoctor]);
@@ -91,45 +130,54 @@ export default function Consultation({ token, appointment, role, onBack }: {
   }
 
   const signed = saved.status === "signed";
-  const set = <K extends keyof Consult>(k: K, v: Consult[K]) => setD({ ...d, [k]: v });
 
   const run = (fn: () => Promise<unknown>) => async () => {
     if (busy) return;
-    setBusy(true);
+    setBusy(true); Keyboard.dismiss();
     try { await fn(); } finally { setBusy(false); }
   };
 
-  async function save(): Promise<boolean> {
+  /** Save what is typed. Only "saved" when no other screen changed anything in the meantime. */
+  async function save(): Promise<SaveResult> {
     setError(""); setMsg("");
     const bad = VITALS.filter(([k]) => vitalProblem(k, vitalsText[k])).map(([, label]) => label);
-    if (bad.length) { setError(`Please check ${bad.join(", ")}: the value is outside the normal limits.`); return false; }
-    const vitals = Object.fromEntries(Object.entries(vitalsText)
-      .filter(([, v]) => v.trim() !== "" && !Number.isNaN(Number(v.replace(",", "."))))
-      .map(([k, v]) => [k, Number(v.replace(",", "."))]));
-    const draft = { ...d!, vitals };
-    const fields = isDoctor ? DOCTOR_FIELDS : (["vitals", "symptoms"] as const);
-    const body: Record<string, unknown> = {};
-    for (const f of fields) if (JSON.stringify(draft[f]) !== JSON.stringify(saved![f])) body[f] = draft[f];
-    if (Object.keys(body).length === 0) return true;
-    if (signed) body.amendment_reason = reason;
-    try {
-      const x = await api<Consult>(`/consultations/${saved!.id}`, { method: "PATCH", body: JSON.stringify(body) }, token);
-      setSaved(x); setD(x); setReason(""); setMsg(`Saved, version ${x.version}.`);
-      return true;
-    } catch (e) { setError((e as Error).message); return false; }
+    if (bad.length) { setError(`Please check ${bad.join(", ")}: the value is outside the normal limits.`); return "stopped"; }
+    if (badVitals(d!.vitals, LIMITS).length) {
+      setError("Please check the blood pressure: the second number must be lower than the first."); return "stopped";
+    }
+    const changes = notes.unsaved;
+    const result = await notes.save(signed ? { amendment_reason: reason } : {});
+    if (result === "stopped") return result;
+    if (changes) setMsg(`Saved, version ${notes.latest()!.version}.`);
+    if (signed) setReason("");
+    return result;
   }
 
   async function sign() {
-    if (!(await save())) return;
+    const result = await save();
+    if (result === "stopped") return;
+    if (result === "merged") {
+      setMsg(""); setError("Another screen changed these notes a moment ago. Read them again, then sign."); return;
+    }
     try {
-      const x = await api<Consult>(`/consultations/${saved!.id}/sign`, { method: "POST" }, token);
-      setSaved(x); setD(x);
+      notes.show(await api<Consult>(`/consultations/${saved!.id}/sign`, {
+        method: "POST", body: JSON.stringify({ base_version: notes.latest()!.version }) }, live.current));
       setMsg("Signed. The patient has their visit summary, and reception can see the notes and bill.");
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { setMsg(""); setError((e as Error).message); notes.refresh(); }
+  }
+
+  /** Never leave with unsaved text without asking. */
+  async function leave() {
+    const fine = !notes.unsaved || (!signed && !notes.left.length && !badVitals(d!.vitals, LIMITS).length
+      && (await notes.save()) !== "stopped");
+    if (fine) { onBack(); return; }
+    Alert.alert("Not saved", "What you typed isn't saved. Leave this page and lose it?", [
+      { text: "Stay here", style: "cancel" }, { text: "Leave", style: "destructive", onPress: onBack }]);
   }
 
   async function vitalsDone() {
-    if (!(await save())) return;
+    if ((await save()) === "stopped") return;
+    setMsg("");
     try {
       await api(`/appointments/${appointment.id}/vitals-done`, { method: "POST" }, token);
       setMsg("Done. The patient is waiting for the doctor, who can see these vitals.");
@@ -153,13 +201,23 @@ export default function Consultation({ token, appointment, role, onBack }: {
     return parts.join("\n");
   }
 
-  return (
-    <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
+  return (<>
+    <SaveLine state={notes.state} unsaved={notes.unsaved} checkVitals={notes.checkVitals} signed={signed} clashes={notes.clashes} left={notes.left} />
+    {/* While it is being signed nothing can be typed, so nothing can be left out. */}
+    <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled" pointerEvents={busy ? "none" : "auto"}>
       <Header eyebrow={signed ? "Signed consultation" : isDoctor ? "Consultation" : "Nursing observations"}
         title={appointment.patient_name ?? "Patient"} subtitle={`Version ${saved.version}`} />
+      {notes.state.kind === "signed-out" && (
+        <SignInAgain email={email} onToken={(t) => { live.current = t; onToken(t); notes.resume(); }} />
+      )}
+      <SaveProblems clashes={notes.clashes} news={notes.news} left={notes.left} onChoose={notes.choose}
+        onDismissNews={notes.dismissNews} onDismissLeft={notes.dismissLeft} />
+      {!!prep && !signed && <Text style={s.notice}>Have ready: {prep}</Text>}
       {!!allergies?.length && (
         <Section title="Allergies" tone="alert"><Text style={s.bold}>{allergies.join(", ")}</Text></Section>
       )}
+      <ClinicalSummary patientId={appointment.patient_id} token={token}
+        onUse={isDoctor && !signed ? (rx) => set("prescriptions", (was) => [...was, { ...rx }]) : undefined} />
 
       <Section title={isDoctor && Object.keys(saved.vitals).length ? "Vitals (taken by the nurse)" : "Vitals"}>
         <View style={[s.row, { flexWrap: "wrap" }]}>
@@ -168,7 +226,7 @@ export default function Consultation({ token, appointment, role, onBack }: {
             return (
               <View key={k} style={{ width: "47%", gap: 4 }}>
                 <Field label={label} keyboardType="decimal-pad" value={vitalsText[k] ?? ""}
-                  onChangeText={(v) => setVitalsText({ ...vitalsText, [k]: v })} />
+                  onChangeText={(v) => { setVitalsText({ ...vitalsText, [k]: v }); set("vitals", (was) => ({ ...was, [k]: asNumber(v) })); }} />
                 {!!problem && <Text style={[s.error, { fontSize: 15 }]}>{problem}</Text>}
               </View>
             );
@@ -232,7 +290,7 @@ export default function Consultation({ token, appointment, role, onBack }: {
               onChange={(v) => set("sick_note_days", v === "" ? null : Number(v))} />
             {!!d.sick_note_days && (
               <Pick label="Off work from" options={[{ value: "", label: "Today" }, { value: isoDaysAgo(1), label: "Yesterday" }]}
-                value={d.sick_note_from ?? ""} onChange={(v) => setD({ ...d, sick_note_from: v || null })} />
+                value={d.sick_note_from ?? ""} onChange={(v) => set("sick_note_from", v || null)} />
             )}
             <Pick label="Follow-up" options={FOLLOW_UPS} value={d.follow_up} onChange={(v) => set("follow_up", v)} other />
           </Section>
@@ -295,7 +353,7 @@ export default function Consultation({ token, appointment, role, onBack }: {
       {isDoctor && !signed && <Button title={busy ? "Working…" : "Sign and finish"} onPress={run(sign)} disabled={busy} />}
       {!isDoctor && !signed && <Button title="Vitals done: send to the doctor" onPress={run(vitalsDone)} disabled={busy} />}
       {!isDoctor && <Text style={s.muted}>The doctor adds the diagnosis, treatment and prescription.</Text>}
-      <Button title="Back" variant="quiet" onPress={onBack} />
+      <Button title="Back" variant="quiet" onPress={run(leave)} />
     </ScrollView>
-  );
+  </>);
 }

@@ -38,7 +38,7 @@ export const f = {
 
 export const STATUS: Record<string, { label: string; fg: string; bg: string }> = {
   booked: { label: "Booked", fg: c.muted, bg: c.paper },
-  confirmed: { label: "Confirmed", fg: c.muted, bg: c.paper },
+  confirmed: { label: "Confirmed", fg: c.done, bg: c.doneTint },
   checked_in: { label: "Waiting", fg: c.waiting, bg: c.waitingTint },
   with_nurse: { label: "With nurse", fg: c.withClinician, bg: c.withClinicianTint },
   ready_for_doctor: { label: "Ready for doctor", fg: c.waiting, bg: c.waitingTint },

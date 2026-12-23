@@ -7,11 +7,23 @@ import { useEffect, useState } from "react";
 import StaffNav from "../../StaffNav";
 import Choice from "../../Choice";
 import Documents from "../../Documents";
+import VisitTasks from "../../VisitTasks";
+import AddTask from "../AddTask";
+import ClinicalPanel from "../ClinicalPanel";
+import Referrals from "../Referrals";
+import SaveStatus from "../SaveStatus";
+import { useLeaveWarning } from "../useLeaveWarning";
 import { BILL_TO, TIME_ZONE, api, formatDate, type BillTo, type Consultation, type Patient, type Prescription, type Result } from "@/lib/api";
+import { allergyClash } from "@/lib/allergies";
+import { badVitals } from "@/lib/notes";
+import ExpectedTests from "../../ExpectedTests";
 import {
   FOLLOW_UPS, RX_DOSES, RX_DURATIONS, RX_FREQUENCIES, RX_INSTRUCTIONS, RX_ROUTES, SICK_NOTE_DAYS,
 } from "@/lib/options";
+import { useLive } from "@/lib/useLive";
+import { useNotes, type SaveResult } from "@/lib/useNotes";
 import { useStaff } from "@/lib/useStaff";
+import type { StaffAppointment } from "@/lib/visitFlow";
 
 type Code = { code: string; description: string };
 type Tariff = { code: string; description: string; amount_cents: number };
@@ -23,6 +35,13 @@ const VITALS: [string, string, number, number][] = [
   ["weight_kg", "Weight kg", 0.3, 400], ["height_cm", "Height cm", 20, 250], ["glucose_mmol", "Glucose mmol/L", 0.5, 50],
 ];
 
+const LIMITS = Object.fromEntries(VITALS.map(([k, , lo, hi]) => [k, [lo, hi] as const]));
+// What each role writes. The rest of the record is only read.
+const DOCTOR_BOXES = ["vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan", "prescriptions",
+  "follow_up", "sick_note_days", "sick_note_from", "sick_note_fitness", "sick_note_show_diagnosis",
+  "notes", "patient_summary", "bill_to", "billing_note", "procedures_note"];
+const NURSE_BOXES = ["vitals", "symptoms"];
+
 /** Which vitals are outside what the record accepts, with a message for each. */
 function vitalsProblems(v: Record<string, number | null>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -31,25 +50,10 @@ function vitalsProblems(v: Record<string, number | null>): Record<string, string
     if (x == null || Number.isNaN(x)) continue;
     if (x < lo || x > hi) out[k] = `${label.replace(/ (°C|%|kg|cm|mmol\/L)$/, "")} must be between ${lo} and ${hi}.`;
   }
+  const high = v.bp_systolic, low = v.bp_diastolic;
+  if (!Object.keys(out).length && high != null && low != null && low >= high)
+    out.bp_diastolic = "The second blood pressure number must be lower than the first.";
   return out;
-}
-
-// Medicines that belong to an allergy group, for a warning while prescribing.
-const ALLERGY_GROUPS: [RegExp, RegExp][] = [
-  [/penicillin/i, /penicillin|amoxicillin|ampicillin|augmentin|amoxiclav|cloxacillin|flucloxacillin/i],
-  [/sulpha|sulfa/i, /sulfa|sulpha|co-trimoxazole|bactrim|septran|cotrimoxazole/i],
-  [/nsaid|ibuprofen/i, /ibuprofen|diclofenac|naproxen|mefenamic|indomethacin|ketoprofen|celecoxib|meloxicam/i],
-  [/aspirin/i, /aspirin|disprin|ecotrin/i],
-  [/codeine/i, /codeine|myprodol|mybulen|betapyn|syndol/i],
-];
-
-function allergyClash(medicine: string, allergies: string[]): string | null {
-  if (!medicine.trim()) return null;
-  for (const a of allergies) {
-    const group = ALLERGY_GROUPS.find(([match]) => match.test(a));
-    if ((group && group[1].test(medicine)) || medicine.toLowerCase().includes(a.toLowerCase())) return a;
-  }
-  return null;
 }
 
 const rxText = (r: Prescription) =>
@@ -62,14 +66,15 @@ const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86400000));
 export default function ConsultationScreen() {
   const { appointmentId } = useParams<{ appointmentId: string }>();
   const me = useStaff();
-  const [c, setC] = useState<Consultation | null>(null);
-  const [draft, setDraft] = useState<Consultation | null>(null);
+  const isDoctor = me?.role === "doctor";
+  const notes = useNotes<Consultation>({ call: api, fields: isDoctor ? DOCTOR_BOXES : NURSE_BOXES, limits: LIMITS });
+  const { saved: c, draft, set, show, refresh } = notes;
+  const [prep, setPrep] = useState("");
   const [patient, setPatient] = useState<Patient | null>(null);
   const [tariffs, setTariffs] = useState<Tariff[]>([]);
   const [icdQ, setIcdQ] = useState("");
   const [icdHits, setIcdHits] = useState<Code[]>([]);
   const [reason, setReason] = useState("");
-  const [recent, setRecent] = useState<Result[]>([]);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   // Buttons wait for the last press to finish, so a double click can't sign twice.
@@ -80,19 +85,25 @@ export default function ConsultationScreen() {
     try { await fn(); } finally { setBusy(false); }
   };
 
-  const isDoctor = me?.role === "doctor";
+  useLeaveWarning(notes.unsaved, async () => c?.status === "draft" && !notes.left.length
+    && !badVitals(draft!.vitals, LIMITS).length && (await notes.save()) !== "stopped");
+  // The nurse finished the vitals, or the visit was signed on another screen.
+  useLive((e) => { if (["queue.changed", "vitals.done", "visit.signed"].includes(e.type)) refresh(); }, !!c);
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === "visible") refresh(); };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [refresh]);
 
   useEffect(() => {
     if (!me) return;
     api<Consultation>("/consultations", { method: "POST", body: JSON.stringify({ appointment_id: appointmentId }) })
-      .then((x) => { setC(x); setDraft(x); return api<Patient>(`/patients/${x.patient_id}`); })
-      .then((pt) => {
-        setPatient(pt);
-        return api<Result[]>(`/patients/${pt.id}/results`).then(setRecent).catch(() => {});
-      })
+      .then((x) => { show(x); return api<Patient>(`/patients/${x.patient_id}`); })
+      .then(setPatient)
       .catch((e) => setError(e.message));
     if (me.role === "doctor") api<Tariff[]>("/tariffs").then(setTariffs).catch(() => {});
-  }, [appointmentId, me]);
+    api<StaffAppointment>(`/appointments/${appointmentId}`).then((a) => setPrep(a.nurse_prep ?? "")).catch(() => {});
+  }, [appointmentId, me, show]);
 
   useEffect(() => {
     if (icdQ.trim().length < 2) { setIcdHits([]); return; }
@@ -102,49 +113,41 @@ export default function ConsultationScreen() {
 
   if (!c || !draft) return (<><StaffNav me={me} /><main>{error ? <p className="alert">{error}</p> : "Loading…"}</main></>);
 
-  const set = <K extends keyof Consultation>(k: K, v: Consultation[K]) => setDraft({ ...draft, [k]: v });
   const signed = c.status === "signed";
 
-  async function save(): Promise<boolean> {
+  /** Save what is typed. Only "saved" when nothing is left over and no other screen changed anything. */
+  async function save(): Promise<SaveResult> {
     setError(""); setMsg("");
     const bad = vitalsProblems(draft!.vitals);
     if (Object.keys(bad).length) {
       setError(`Please check the vitals: ${Object.values(bad).join(" ")}`);
-      return false;
+      return "stopped";
     }
-    const fields = isDoctor
-      ? ["vitals", "symptoms", "examination", "diagnoses", "procedures", "treatment_plan", "prescriptions",
-         "follow_up", "sick_note_days", "sick_note_from", "sick_note_fitness", "sick_note_show_diagnosis",
-         "notes", "patient_summary", "bill_to", "billing_note", "procedures_note"] as const
-      : ["vitals", "symptoms"] as const;
-    const body: Record<string, unknown> = {};
-    for (const f of fields) {
-      if (JSON.stringify(draft![f]) !== JSON.stringify(c![f])) body[f] = draft![f];
-    }
-    if (Object.keys(body).length === 0) { setMsg("No changes"); return true; }
-    if (body.vitals) {
-      body.vitals = Object.fromEntries(Object.entries(draft!.vitals).filter(([, v]) => v !== null && v !== undefined && !Number.isNaN(v)));
-    }
-    if (signed) body.amendment_reason = reason;
-    try {
-      const x = await api<Consultation>(`/consultations/${c!.id}`, { method: "PATCH", body: JSON.stringify(body) });
-      setC(x); setDraft(x); setReason(""); setMsg(`Saved (version ${x.version})`);
-      return true;
-    } catch (e) { setError((e as Error).message); return false; }
+    const changed = notes.unsaved;
+    const result = await notes.save(signed ? { amendment_reason: reason } : {});
+    if (result === "stopped") return result;
+    setMsg(changed ? `Saved (version ${notes.latest()!.version})` : "No changes");
+    if (signed) setReason("");
+    return result;
   }
 
   async function sign() {
-    if (!(await save())) return;
+    const result = await save();
+    if (result === "stopped") return;
     setMsg("");
+    if (result === "merged") {
+      setError("Another screen changed these notes a moment ago. Read them again, then sign.");
+      return;
+    }
     try {
-      const x = await api<Consultation>(`/consultations/${c!.id}/sign`, { method: "POST" });
-      setC(x); setDraft(x);
+      notes.show(await api<Consultation>(`/consultations/${c!.id}/sign`, {
+        method: "POST", body: JSON.stringify({ base_version: notes.latest()!.version }) }));
       setMsg("Signed. The patient has been sent their visit summary, and reception can now see the notes and bill.");
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { setError((e as Error).message); notes.refresh(); }
   }
 
   async function vitalsDone() {
-    if (!(await save())) return;
+    if ((await save()) === "stopped") return;
     setMsg("");
     try {
       await api(`/appointments/${appointmentId}/vitals-done`, { method: "POST" });
@@ -168,7 +171,7 @@ export default function ConsultationScreen() {
   return (
     <>
       <StaffNav me={me} />
-      <main>
+      <main className="wide">
         <div className="row">
           <h1>{patient ? `${patient.first_name} ${patient.last_name}` : "Consultation"}</h1>
           <span className="row" style={{ flex: "0 0 auto" }}>
@@ -184,24 +187,17 @@ export default function ConsultationScreen() {
         {patient && patient.allergies.length > 0 && (
           <p className="alert"><strong>Allergies:</strong> {patient.allergies.join(", ")}</p>
         )}
-        {recent.length > 0 && patient && (
-          <section className="card">
-            <h2>Recent results</h2>
-            {recent.slice(0, 4).map((r) => (
-              <p key={r.id} style={{ margin: "0.3rem 0" }}>
-                <span className={`pill s-${r.finding === "normal" ? "completed" : r.finding === "urgent" ? "rejected" : "pending"}`}>
-                  {r.finding === "normal" ? "Normal" : r.finding === "urgent" ? "Urgent" : "Abnormal"}</span>{" "}
-                <strong>{r.title}</strong> <span className="muted">{formatDate(r.taken_on)}</span>{" "}
-                {r.kind === "lab"
-                  ? r.values.filter((v) => v.flag).map((v) => `${v.name} ${v.value} ${v.unit} (${v.flag})`).join(", ")
-                  : r.impression}
-              </p>
-            ))}
-            <Link href={`/patients/${patient.id}#results`}>All results</Link>
-          </section>
-        )}
+        {prep && !signed && <p className="notice"><strong>Have ready:</strong> {prep}</p>}
+        {me && <SaveStatus me={me} state={notes.state} unsaved={notes.unsaved} checkVitals={notes.checkVitals} signed={signed} clashes={notes.clashes} news={notes.news}
+          left={notes.left} onChoose={notes.choose} onSignedIn={notes.resume} onDismissNews={notes.dismissNews} onDismissLeft={notes.dismissLeft} />}
         {error && <p className="alert">{error}</p>}
         {msg && <p className="ok">{msg}</p>}
+
+        <div className="consult-grid">
+        <ClinicalPanel patientId={c.patient_id}
+          onUse={isDoctor && !signed ? (rx) => set("prescriptions", (was) => [...was, { ...rx }]) : undefined} />
+        {/* While it is being signed nothing can be typed, so nothing can be left out. */}
+        <div inert={busy}>
 
         <section className="card">
           <h2>{isDoctor && Object.keys(c.vitals).length > 0 ? "Vitals (taken by the nurse)" : "Vitals"}</h2>
@@ -308,6 +304,8 @@ export default function ConsultationScreen() {
               </div>
             </section>
 
+            <ExpectedTests patientId={c.patient_id} visitId={c.id} />
+
             {patient && (
               <Documents title="Scans from this visit" staff emptyText="Nothing scanned in this visit yet. Scan the paper prescription or sick note so there is a copy on file."
                 uploadExtra={{ consultation_id: c.id }} paths={{
@@ -380,6 +378,15 @@ export default function ConsultationScreen() {
           {(signed || /^Done/.test(msg)) && <p><Link href="/reception">Back to today&apos;s patients</Link></p>}
           {!isDoctor && <p className="muted">Nurses record vitals and symptoms. The doctor completes the rest.</p>}
         </section>
+
+        {isDoctor && <Referrals consultationId={c.id} saveNotes={async () => signed || (await save()) !== "stopped"} />}
+        <section className="card">
+          <h2>Tasks for this visit</h2>
+          <VisitTasks appointmentId={appointmentId} />
+          <AddTask appointmentId={appointmentId} />
+        </section>
+        </div>
+        </div>
       </main>
     </>
   );

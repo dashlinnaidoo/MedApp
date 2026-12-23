@@ -1,17 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
+import ClaimSentForm from "../ClaimSentForm";
+import GettingReady from "../GettingReady";
 import InvoiceItems from "../InvoiceItems";
+import { HoldingUp, NursePrep } from "../NursePrep";
 import Pill from "../Pill";
 import StaffNav from "../StaffNav";
+import VisitTasks from "../VisitTasks";
 import { MoveList, moveLink } from "../WorkCalendar";
 import {
   API_URL, BILL_TO, TIME_ZONE, api, formatTime, getToken, label, rands,
-  type Appointment, type FrontDeskVisit, type Patient, type QueueEntry,
+  type Appointment, type FrontDeskVisit, type Patient, type Role,
 } from "@/lib/api";
 import { CANCEL_REASONS } from "@/lib/options";
 import { useStaff } from "@/lib/useStaff";
+import type { QueueRow, StaffAppointment } from "@/lib/visitFlow";
 
 const localDay = (d = new Date()) => d.toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
 const shiftDay = (day: string, n: number) => {
@@ -25,15 +30,15 @@ const NEXT_STEP: Record<string, { label: string; status: string } | undefined> =
 
 export default function ReceptionDashboard() {
   const me = useStaff();
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [queue, setQueue] = useState<QueueEntry[]>([]);
+  const [appointments, setAppointments] = useState<StaffAppointment[]>([]);
+  const [queue, setQueue] = useState<QueueRow[]>([]);
   const [error, setError] = useState("");
   const [day, setDay] = useState(localDay());
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState(CANCEL_REASONS[0]);
+  const [visitOpen, setVisitOpen] = useState<string | null>(null);
   const isToday = day === localDay();
   const [visits, setVisits] = useState<FrontDeskVisit[]>([]);
-  const [toVerify, setToVerify] = useState<{ patient: Patient; starts_at: string; has_medical_aid: boolean }[]>([]);
   const [toMove, setToMove] = useState<Appointment[]>([]);
   const [room, setRoom] = useState("");
   const deskRole = me && ["receptionist", "billing_admin", "practice_manager", "system_admin"].includes(me.role);
@@ -41,18 +46,14 @@ export default function ReceptionDashboard() {
   const load = useCallback(async () => {
     try {
       const [a, q] = await Promise.all([
-        api<Appointment[]>(`/appointments?day=${day}T10:00:00`),
-        api<QueueEntry[]>("/appointments/queue"),
+        api<StaffAppointment[]>(`/appointments?day=${day}T10:00:00`),
+        api<QueueRow[]>("/appointments/queue"),
       ]);
       setAppointments(a);
       setQueue(q);
       api<Appointment[]>("/appointments/to-move").then(setToMove).catch(() => {});
       if (deskRole) {
-        const [v, tv] = await Promise.all([
-          api<FrontDeskVisit[]>(`/front-desk/visits?day=${day}T10:00:00`),
-          api<{ patient: Patient; starts_at: string; has_medical_aid: boolean }[]>("/patients/to-verify"),
-        ]);
-        setVisits(v); setToVerify(tv);
+        setVisits(await api<FrontDeskVisit[]>(`/front-desk/visits?day=${day}T10:00:00`));
       }
     } catch (err) {
       setError((err as Error).message);
@@ -114,7 +115,10 @@ export default function ReceptionDashboard() {
               {!isToday && <button className="small" style={{ flex: "0 0 auto" }} onClick={() => setDay(localDay())}>Today</button>}
             </span>
           </div>
-          <Link href="/book"><button>Book or add a walk-in</button></Link>
+          <span className="buttons">
+            <Link href="/checkin-poster">Check-in poster</Link>
+            <Link href="/book"><button>Book or add a walk-in</button></Link>
+          </span>
         </div>
         {error && <p className="alert">{error}</p>}
         {clinician && toReview > 0 && (
@@ -139,25 +143,7 @@ export default function ReceptionDashboard() {
           </section>
         )}
 
-        {deskRole && toVerify.length > 0 && (
-          <section className="card">
-            <h2>Medical aid to verify</h2>
-            <p className="muted">Patients coming in over the next week. Check the details against their card photo, then press Verify on their page.</p>
-            <table>
-              <thead><tr><th>Appointment</th><th>Patient</th><th>Medical aid</th><th /></tr></thead>
-              <tbody>
-                {toVerify.map((t) => (
-                  <tr key={t.patient.id}>
-                    <td>{new Date(t.starts_at).toLocaleDateString("en-ZA", { weekday: "short", day: "numeric", month: "short", timeZone: TIME_ZONE })} {formatTime(t.starts_at)}</td>
-                    <td>{t.patient.first_name} {t.patient.last_name}</td>
-                    <td>{t.has_medical_aid ? `${t.patient.medical_aid_scheme ?? ""} ${t.patient.medical_aid_number ?? ""}` : <span className="muted">None given (private, or ask the patient)</span>}</td>
-                    <td><Link href={`/patients/${t.patient.id}#medical-aid`}><button className="small">{t.has_medical_aid ? "Check card" : "Open"}</button></Link></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        )}
+        {deskRole && <GettingReady />}
 
         <section className="card">
           <div className="page-head" style={{ marginBottom: 0 }}>
@@ -172,19 +158,21 @@ export default function ReceptionDashboard() {
           {clinician && <p className="muted">Call in sends the patient a message on their phone telling them where to go.</p>}
           {queue.length === 0 ? <p className="muted">Nobody waiting.</p> : (
             <table>
-              <thead><tr><th>Order</th><th>Patient</th><th>Status</th><th>Expected wait</th><th /></tr></thead>
+              <thead><tr><th>In line</th><th>Patient</th><th>Status</th><th>Expected wait</th><th /></tr></thead>
               <tbody>
-                {queue.map((q, i) => {
+                {queue.map((q) => {
                   const a = q.appointment;
                   const canCall = isNurse ? a.status === "checked_in" : ["checked_in", "ready_for_doctor"].includes(a.status);
                   return (
                     <tr key={a.id} className={`stripe s-${a.status}`}>
-                      <td>{i + 1}</td>
+                      <td>{q.place}</td>
                       <td><Link href={`/patients/${a.patient_id}`}>{q.patient_name}</Link>
                         {a.practitioner_name && <div className="muted">{a.practitioner_name}</div>}
-                        {a.called_by_name && a.status === "with_nurse" && <div className="muted">Called by {a.called_by_name}</div>}</td>
+                        {a.called_by_name && a.status === "with_nurse" && <div className="muted">Called by {a.called_by_name}</div>}
+                        {a.nurse_prep && a.status !== "with_doctor" && <div>Have ready: {a.nurse_prep}</div>}
+                        {a.holding_up && <div className="holding">{a.holding_up}</div>}</td>
                       <td><Pill s={a.status} /></td>
-                      <td>{q.estimated_wait_minutes === 0 ? "Next" : `About ${q.estimated_wait_minutes} min`}</td>
+                      <td>{q.estimated_wait_minutes === 0 ? "Any moment" : `About ${q.estimated_wait_minutes} min`}</td>
                       <td style={{ whiteSpace: "nowrap" }}>{clinician && (<>
                         {canCall && <button className="small" onClick={() => post(`/appointments/${a.id}/call`, { room: room || null })}>Call in</button>}{" "}
                         <Link href={`/consult/${a.id}`}>
@@ -203,7 +191,7 @@ export default function ReceptionDashboard() {
           <section className="card">
             <h2>Seen {isToday ? "today" : "on this day"}: notes and billing</h2>
             {visits.length === 0 && <p className="muted">When a doctor signs a visit it appears here, with the notes and how to bill it.</p>}
-            {visits.map((v) => <VisitForBilling key={v.consultation_id} v={v} onPost={post} onChanged={load} />)}
+            {visits.map((v) => <VisitForBilling key={v.consultation_id} v={v} role={me.role} onPost={post} onChanged={load} />)}
           </section>
         )}
 
@@ -216,12 +204,14 @@ export default function ReceptionDashboard() {
               {appointments.map((a) => {
                 const next = NEXT_STEP[a.status];
                 return (
-                  <tr key={a.id} className={`stripe s-${a.status}`}>
+                  <Fragment key={a.id}>
+                  <tr className={`stripe s-${a.status}`}>
                     <td>{formatTime(a.starts_at)}</td>
                     <td><Link href={`/patients/${a.patient_id}`}>{a.patient_name}</Link>
-                      {a.has_medical_aid && !a.medical_aid_verified && !["completed", "cancelled", "no_show"].includes(a.status) && (
+                      {a.has_medical_aid && !a.medical_aid_verified && !a.holding_up && !["completed", "cancelled", "no_show"].includes(a.status) && (
                         <div><Link href={`/patients/${a.patient_id}#medical-aid`} className="pill s-pending">Medical aid not verified</Link></div>
-                      )}</td>
+                      )}
+                      {a.holding_up && <div className="holding">{a.holding_up}</div>}</td>
                     <td>{a.consultation_type}{a.practitioner_name && <div className="muted">{a.practitioner_name}</div>}</td>
                     <td><code>{a.reference}</code></td>
                     <td className="muted">{label(a.source)}</td>
@@ -249,9 +239,14 @@ export default function ReceptionDashboard() {
                       )}
                       {clinician && ["checked_in", "with_nurse", "ready_for_doctor", "with_doctor"].includes(a.status) && (
                         <Link href={`/consult/${a.id}`}><button className="small">Open</button></Link>
-                      )}
+                      )}{" "}
+                      <button className="small secondary" aria-expanded={visitOpen === a.id}
+                        onClick={() => setVisitOpen(visitOpen === a.id ? null : a.id)}>{visitOpen === a.id ? "Hide tasks" : "Tasks and history"}</button>
                     </td>
                   </tr>
+                  {visitOpen === a.id && <tr><td colSpan={7}><HoldingUp appt={a} /><VisitTasks appointmentId={a.id} />
+                    {!["completed", "cancelled", "no_show"].includes(a.status) && <NursePrep key={a.nurse_prep} appt={a} onSaved={load} />}</td></tr>}
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -264,10 +259,11 @@ export default function ReceptionDashboard() {
 
 
 /** One signed visit: the doctor's notes and billing instructions, and the buttons to bill it. */
-function VisitForBilling({ v, onPost, onChanged }: { v: FrontDeskVisit; onPost: (path: string) => Promise<void>; onChanged: () => void }) {
+function VisitForBilling({ v, role, onPost, onChanged }: { v: FrontDeskVisit; role: Role; onPost: (path: string) => Promise<void>; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
+  const [claiming, setClaiming] = useState(false);
   const inv = v.invoice;
-  const sent = inv && ["submitted", "accepted", "paid", "partially_paid"].includes(inv.claim_status);
+  const sent = inv && ["submitted", "pending", "accepted", "paid", "partially_paid", "closed"].includes(inv.claim_status);
   const finalised = inv && inv.status === "approved";
   const needsItems = inv?.status === "draft" && inv.lines.length === 0;
   return (
@@ -295,7 +291,7 @@ function VisitForBilling({ v, onPost, onChanged }: { v: FrontDeskVisit; onPost: 
           <p className="row" style={{ justifyContent: "flex-end", margin: "0.4rem 0 0" }}>
             <button className="small secondary" onClick={() => setOpen(!open)}>{open ? "Hide notes" : "Read notes"}</button>
             {inv && !needsItems && !sent && v.medical_aid_number && v.bill_to !== "private" && !(finalised && inv.balance_cents === 0) && (
-              <button className="small" onClick={() => onPost(`/invoices/${inv.id}/send-to-medical-aid`)}>Send to medical aid</button>
+              <button className="small" aria-expanded={claiming} onClick={() => setClaiming(!claiming)}>Mark claim as sent</button>
             )}
             {inv && !needsItems && !finalised && (v.bill_to === "private" || !v.medical_aid_number) && (
               <button className="small" onClick={() => onPost(`/invoices/${inv.id}/bill-patient`)}>Bill the patient</button>
@@ -304,6 +300,9 @@ function VisitForBilling({ v, onPost, onChanged }: { v: FrontDeskVisit; onPost: 
           </p>
         </div>
       </div>
+      {claiming && inv && !sent && (
+        <ClaimSentForm invoiceId={inv.id} role={role} onCancel={() => setClaiming(false)} onDone={() => { setClaiming(false); onChanged(); }} />
+      )}
       {inv?.status === "draft" && (
         <div style={{ marginTop: "0.5rem" }}>
           {needsItems && <p style={{ margin: 0 }}><strong>No prices yet.</strong> Add the items for

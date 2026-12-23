@@ -6,7 +6,7 @@ MediFlow has three parts that all talk to one API:
  Patient phone app (iOS/Android)  ─┐
  Patient web portal (any browser) ─┤
  Practice web app (reception,     ─┼──►  API (FastAPI)  ──►  PostgreSQL
-   doctors, nurses, billing)       │         │                Redis (jobs, live queue)
+   doctors, nurses, billing)       │         │                (timed jobs run inside the API)
  Waiting-room kiosk (tablet)      ─┘         └──►  SMS / WhatsApp / email / claims switch
 ```
 
@@ -78,7 +78,9 @@ or USSD provider; printable statements and documents at reception.
 - Role-based access: each endpoint lists the roles allowed (`app/security.py`).
 - Data separation between practices on every query; tests check it.
 - Audit log of every view and change to patient records (`audit_log` table).
-- Staff tokens expire after 30 minutes; authenticator-app (TOTP) MFA for staff.
+- Staff tokens expire after 30 minutes; authenticator-app (TOTP) MFA for staff, which a practice can require.
+- Tries at passwords, codes and check-in details are counted and limited (`app/limits.py`).
+- With `ENVIRONMENT=production` the API refuses to start with demo settings (`app/startup.py`).
 - Clinical records are versioned; signed records can only be amended by a doctor, with a reason.
 - Receptionists and billing staff cannot open clinical notes.
 - Patient sign-in codes are hashed, expire after 10 minutes and lock after 5 wrong tries.

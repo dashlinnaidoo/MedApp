@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from .. import audit
+from .. import audit, readiness
 from ..db import get_db
 from ..models import Appointment, AppointmentStatus, Patient, Role, StaffUser
 from ..phone import normalise_za_mobile
@@ -21,6 +21,7 @@ from ..schemas import (
 )
 from ..security import FRONT_DESK, require_roles
 from ..services import ensure_number_free, find_duplicates
+from ..tasks import close_verify_aid
 
 router = APIRouter(prefix="/patients", tags=["patients"])
 Staff = Annotated[StaffUser, Depends(require_roles(*FRONT_DESK))]
@@ -150,6 +151,9 @@ def verify_medical_aid(patient_id: str, body: MedicalAidVerifyIn, user: Verifier
         raise HTTPException(422, "Add the medical aid name and member number first")
     p.medical_aid_verified_at = datetime.now(timezone.utc) if body.verified else None
     p.medical_aid_verified_by = user.full_name if body.verified else None
+    if body.verified:
+        close_verify_aid(db, p, user.id)
+        readiness.refresh_patient(db, p, user.id)
     audit.record(db, practice_id=user.practice_id, actor=user.id,
                  action="verify_medical_aid" if body.verified else "unverify_medical_aid",
                  entity="patient", entity_id=p.id)

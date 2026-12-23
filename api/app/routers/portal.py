@@ -11,15 +11,16 @@ from typing import Annotated
 
 import bcrypt
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit
+from .. import audit, booking, limits, visit_flow, visit_types, waitlist
 from .. import documents as docs
 from .. import results_catalogue as cat
-from ..billing import to_out
+from ..billing import receipt, to_out
+from ..claim_schemas import ReceiptOut
 from ..config import get_settings
 from ..db import get_db
 from ..models import (
@@ -31,16 +32,18 @@ from ..models import (
     DocumentKind,
     Invoice,
     InvoiceStatus,
+    OutboundMessage,
     Patient,
     PatientDevice,
     PatientDocument,
     PatientLoginCode,
     PatientResult,
+    Payment,
     Practice,
     Role,
     StaffUser,
 )
-from ..notifications import send_push, send_sms
+from ..notifications import NEW_MESSAGE, SIGN_IN_CODE, forget_devices, send_push, send_sms
 from ..phone import normalise_za_mobile
 from ..realtime import hub
 from ..scheduling import is_open, open_slots, slot_length, why_no_times
@@ -59,14 +62,25 @@ from ..schemas import (
     PatientOut,
     PatientUpdate,
     PortalDocumentIn,
+    PortalMessageOut,
     PortalResultOut,
     PortalVisitOut,
+    PracticeNameOut,
     PractitionerOut,
     SelfCheckInOut,
     StatementOut,
     TokenOut,
 )
-from ..services import day_bounds, ensure_number_free, estimate_wait, reserve_calendar, waiting_queue
+from ..schemas_before_visit import MoveIn
+from ..services import (
+    day_bounds,
+    ensure_number_free,
+    estimate_wait,
+    place_in_line,
+    reserve_calendar,
+    waiting_queue,
+)
+from ..tasks import close_for_visit
 from .appointments import create_appointment
 from .documents import file_response
 from .patients import apply_changes
@@ -110,8 +124,9 @@ Me = Annotated[Patient, Depends(current_patient)]
 
 
 @router.post("/register", response_model=PatientOut, status_code=201)
-def self_register(practice_id: str, body: PatientIn, db: DB):
+def self_register(practice_id: str, body: PatientIn, request: Request, db: DB):
     """Self-registration from the practice's link or QR code."""
+    limits.register(db, request)
     if db.get(Practice, practice_id) is None:
         raise HTTPException(404, "Practice not found")
     if not body.popia_consent:
@@ -131,8 +146,9 @@ def self_register(practice_id: str, body: PatientIn, db: DB):
 
 
 @router.post("/login/request-code", status_code=202, response_model=CodeRequestOut)
-def request_code(body: OtpRequestIn, db: DB):
+def request_code(body: OtpRequestIn, request: Request, db: DB):
     mobile = normalise_za_mobile(body.mobile_number)
+    limits.ask_for_code(db, "sign-in", mobile or "", request)
     p = db.scalar(select(Patient).where(Patient.practice_id == body.practice_id,
                                         Patient.mobile_number == mobile,
                                         Patient.guardian_patient_id.is_(None)))
@@ -146,22 +162,27 @@ def request_code(body: OtpRequestIn, db: DB):
             code_hash=bcrypt.hashpw(code.encode(), bcrypt.gensalt()).decode(),
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
         ))
+        db.commit()  # saved before anything is sent, so a slow push server holds no lock
         text = f"Your MediFlow sign-in code is {code}. It expires in 10 minutes."
         # Phones the patient signed in on before get a push notification;
         # otherwise (or if push fails) the code goes by SMS.
         tokens = list(db.scalars(select(PatientDevice.push_token)
                                  .where(PatientDevice.patient_id == p.id)))
-        if not send_push(tokens, "MediFlow sign-in code", text, {"type": "login_code", "code": code}):
+        sent = send_push(tokens, "MediFlow sign-in code", text, {"type": "login_code", "code": code})
+        if sent.gone:
+            forget_devices(db, sent.gone)
+        if not sent:
             send_sms(db, p, mobile, text)
         db.commit()
-        if get_settings().sms_provider == "console":
+        if get_settings().shows_codes:
             out.dev_code = code
     return out
 
 
 @router.post("/login/verify", response_model=TokenOut)
-def verify_code(body: OtpVerifyIn, db: DB):
+def verify_code(body: OtpVerifyIn, request: Request, db: DB):
     mobile = normalise_za_mobile(body.mobile_number)
+    attempt = limits.CodeTry(db, "sign-in", mobile or "", request)
     err = HTTPException(status.HTTP_401_UNAUTHORIZED, "Code is wrong or has expired")
     p = db.scalar(select(Patient).where(Patient.practice_id == body.practice_id,
                                         Patient.mobile_number == mobile,
@@ -184,6 +205,7 @@ def verify_code(body: OtpVerifyIn, db: DB):
         raise err
     rec.used = True
     db.commit()
+    attempt.succeeded()
     return TokenOut(access_token=_patient_token(p))
 
 
@@ -219,18 +241,50 @@ def book(body: PatientBookingIn, patient: Me, db: DB, source: BookingSource = Bo
         raise HTTPException(403, "You can only book for yourself or your dependants")
     if not body.practitioner_id:
         raise HTTPException(422, "Choose a doctor")
+    kind = visit_types.find(db, patient.practice_id, body.consultation_type)
+    if kind is not None and not kind.online:
+        raise HTTPException(409, "Please phone the practice to book this kind of visit.")
     reserve_calendar(db, body.practitioner_id)
-    if not is_open(db, patient.practice_id, body.practitioner_id, body.starts_at):
+    if not is_open(db, patient.practice_id, body.practitioner_id, body.starts_at,
+                   kind.minutes if kind else None):
         raise HTTPException(409, "That time is no longer available. Please pick another.")
     target = db.get(Patient, target_id)
     appt = create_appointment(db, patient.practice_id, target, starts_at=body.starts_at,
-                              duration_minutes=slot_length(db, patient.practice_id, body.practitioner_id,
-                                                           body.starts_at),
+                              duration_minutes=kind.minutes if kind else slot_length(
+                                  db, patient.practice_id, body.practitioner_id, body.starts_at),
                               consultation_type=body.consultation_type,
                               practitioner_id=body.practitioner_id, source=source)
     audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}",
                  action="create", entity="appointment", entity_id=appt.id)
     db.commit()
+    hub.notify(appt.practice_id, {"type": "appointment.created", "id": appt.id})
+    return appt
+
+
+def _my_appointment(db: Session, patient: Patient, appointment_id: str) -> Appointment:
+    appt = db.get(Appointment, appointment_id)
+    if appt is None or appt.patient_id not in _allowed_patient_ids(db, patient):
+        raise HTTPException(404, "Appointment not found")
+    return appt
+
+
+@router.post("/appointments/{appointment_id}/confirm", response_model=AppointmentOut)
+def confirm(appointment_id: str, patient: Me, db: DB):
+    """The patient says they are coming."""
+    appt = _my_appointment(db, patient, appointment_id)
+    if booking.confirm(db, appt, f"patient:{patient.id}"):
+        db.commit()
+        hub.notify(appt.practice_id, {"type": "appointment.changed", "id": appt.id})
+    return appt
+
+
+@router.post("/appointments/{appointment_id}/move", response_model=AppointmentOut)
+def move(appointment_id: str, body: MoveIn, patient: Me, db: DB):
+    """Change a booking to another open time. The old time is only given up once the new one is theirs."""
+    appt = _my_appointment(db, patient, appointment_id)
+    booking.move(db, appt, body.starts_at, body.practitioner_id, f"patient:{patient.id}")
+    db.commit()
+    hub.notify(appt.practice_id, {"type": "appointment.changed", "id": appt.id})
     return appt
 
 
@@ -242,9 +296,13 @@ def cancel(appointment_id: str, patient: Me, db: DB):
     if appt.status not in (AppointmentStatus.booked, AppointmentStatus.confirmed):
         raise HTTPException(409, "This appointment can no longer be cancelled online")
     appt.status = AppointmentStatus.cancelled
+    close_for_visit(db, appt, "The patient cancelled the booking", f"patient:{patient.id}")
+    if appt.practitioner_id:
+        waitlist.offer_slot(db, appt.practitioner_id, appt.starts_at, appt.duration_minutes)
     audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}",
                  action="cancel", entity="appointment", entity_id=appt.id)
     db.commit()
+    hub.notify(appt.practice_id, {"type": "appointment.changed", "id": appt.id})
     return appt
 
 
@@ -261,17 +319,19 @@ def self_check_in(appointment_id: str, patient: Me, db: DB):
     if appt.status not in (AppointmentStatus.booked, AppointmentStatus.confirmed,
                            AppointmentStatus.checked_in):
         raise HTTPException(409, "This appointment can't be checked in")
-    if appt.status != AppointmentStatus.checked_in:
-        appt.status = AppointmentStatus.checked_in
-        appt.checked_in_at = datetime.now(timezone.utc)
+    if visit_flow.check_in(db, appt):
         audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}",
                      action="check_in", entity="appointment", entity_id=appt.id)
         db.commit()
         hub.notify(appt.practice_id, {"type": "queue.changed", "id": appt.id, "status": "checked_in"})
     q = waiting_queue(db, appt.practice_id)
-    position = next((i for i, a in enumerate(q, start=1) if a.id == appt.id), 1)
-    return SelfCheckInOut(appointment=appt, queue_position=position,
-                          estimated_wait_minutes=estimate_wait(q, appt))
+    return SelfCheckInOut(appointment=appt, queue_position=place_in_line(db, q, appt),
+                          estimated_wait_minutes=estimate_wait(db, q, appt))
+
+
+@router.get("/practice", response_model=PracticeNameOut)
+def my_practice(patient: Me, db: DB):
+    return db.get(Practice, patient.practice_id)
 
 
 @router.get("/visits", response_model=list[PortalVisitOut])
@@ -326,11 +386,16 @@ def practitioners(patient: Me, db: DB):
 
 
 @router.get("/availability")
-def availability(practitioner_id: str, day: date, patient: Me, db: DB) -> list[str]:
+def availability(practitioner_id: str, day: date, patient: Me, db: DB,
+                 visit_type: str | None = None, moving: str | None = None) -> list[str]:
+    """``moving`` is a booking the patient wants to move: times that fit it, counting its own as free."""
     doc = db.get(StaffUser, practitioner_id)
     if doc is None or doc.practice_id != patient.practice_id:
         raise HTTPException(404, "Doctor not found")
-    return [s.isoformat() for s in open_slots(db, patient.practice_id, practitioner_id, day)]
+    minutes = (_my_appointment(db, patient, moving).duration_minutes if moving
+               else visit_types.minutes_for(db, patient.practice_id, visit_type))
+    return [s.isoformat() for s in open_slots(db, patient.practice_id, practitioner_id, day, minutes,
+                                              ignore_id=moving)]
 
 
 @router.get("/availability/closed", response_model=ClosedOut)
@@ -350,8 +415,19 @@ def statement(patient: Me, db: DB):
         Invoice.status == InvoiceStatus.approved).order_by(Invoice.created_at.desc())).all()
     out = [to_out(db, i) for i in rows]
     awaiting = sum(i.awaiting_medical_aid_cents for i in out)
-    return StatementOut(invoices=out, balance_cents=sum(i.balance_cents for i in out) - awaiting,
-                        awaiting_medical_aid_cents=awaiting)
+    to_send = sum(i.to_send_medical_aid_cents for i in out)
+    for i in out:
+        i.claim_note = None  # for staff: it can say why a scheme refused
+    return StatementOut(invoices=out, balance_cents=sum(i.balance_cents for i in out) - awaiting - to_send,
+                        awaiting_medical_aid_cents=awaiting, to_send_medical_aid_cents=to_send)
+
+
+@router.get("/payments/{payment_id}/receipt", response_model=ReceiptOut)
+def my_receipt(payment_id: str, patient: Me, db: DB):
+    x = db.get(Payment, payment_id)
+    if x is None or x.invoice.account_holder_id != patient.id:
+        raise HTTPException(404, "Payment not found")
+    return receipt(db, x)
 
 
 @router.post("/devices", status_code=204)
@@ -373,6 +449,23 @@ def remove_device(body: DeviceIn, patient: Me, db: DB):
     if dev:
         db.delete(dev)
         db.commit()
+
+
+@router.get("/notifications", response_model=list[PortalMessageOut])
+def my_messages(patient: Me, db: DB):
+    """What the practice sent this family, newest first, whether or not the
+    notification reached the phone. One-time codes are never listed, and a new
+    message shows in its own conversation instead."""
+    ids = _allowed_patient_ids(db, patient)
+    names = {p.id: f"{p.first_name} {p.last_name}"
+             for p in db.scalars(select(Patient).where(Patient.id.in_(ids)))}
+    rows = db.scalars(select(OutboundMessage).where(
+        OutboundMessage.practice_id == patient.practice_id, OutboundMessage.patient_id.in_(ids),
+        OutboundMessage.title.is_not(None), OutboundMessage.title.not_in((SIGN_IN_CODE, NEW_MESSAGE)),
+    ).order_by(OutboundMessage.created_at.desc(), OutboundMessage.id).limit(50))
+    return [PortalMessageOut(id=m.id, patient_id=m.patient_id, patient_name=names.get(m.patient_id, ""),
+                             title=m.title, body=m.body, data=m.data or {}, created_at=m.created_at)
+            for m in rows]
 
 
 # --- scanned documents ----------------------------------------------------

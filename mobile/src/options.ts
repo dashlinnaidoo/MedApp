@@ -21,5 +21,5 @@ export const RX_FREQUENCIES = ["Once a day", "Twice a day (bd)", "Three times a 
 export const RX_DURATIONS = ["3 days", "5 days", "7 days", "10 days", "14 days", "1 month", "3 months",
   "6 months (chronic)", "Until finished"];
 export const FOLLOW_UPS = ["None needed", "Only if not better", "In 2 days", "In 1 week", "In 2 weeks",
-  "In 1 month", "In 3 months", "When results are back"];
+  "In 1 month", "In 3 months", "In 6 months", "When results are back"];
 export const SICK_NOTE_DAYS = [1, 2, 3, 4, 5, 7, 10, 14];

@@ -2,11 +2,11 @@
 
 import Pill from "../Pill";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import InvoiceItems from "../InvoiceItems";
 import StaffNav from "../StaffNav";
 import { api, formatDate, label, rands, type Invoice } from "@/lib/api";
-import { CLAIM_REJECTION_REASONS } from "@/lib/options";
 import { useStaff } from "@/lib/useStaff";
 
 type Tab = "drafts" | "outstanding" | "all" | "reports";
@@ -104,13 +104,18 @@ function InvoiceRow({ inv, expanded, isBilling, role, onToggle, onChanged, act }
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("card");
   const [ref, setRef] = useState("");
-  const [rejecting, setRejecting] = useState(false);
-  const [rejectReason, setRejectReason] = useState(CLAIM_REJECTION_REASONS[0]);
+  const router = useRouter();
+  const [claimError, setClaimError] = useState("");
   const needsRef = ["card", "eft", "online"].includes(method);
   const canApprove = isBilling || role === "doctor";
   // Medical Schemes Act reg 6: schemes may refuse claims sent after four months from the date of service.
   const claimOpen = inv.status !== "void" && inv.medical_aid_estimate_cents > 0
     && ["not_submitted", "rejected"].includes(inv.claim_status);
+  const hasClaim = inv.medical_aid_estimate_cents > 0 || inv.claim_status !== "not_submitted";
+  async function openClaim() {
+    try { router.push(`/claims?claim=${(await api<{ id: string }>(`/invoices/${inv.id}/claim`)).id}`); }
+    catch (e) { setClaimError((e as Error).message); }
+  }
   const daysLeft = Math.ceil((new Date(`${inv.claim_deadline}T23:59:59`).getTime() - Date.now()) / 86400000);
   const deadline = claimOpen && (
     <span className={daysLeft < 0 ? "deadline-past" : daysLeft <= 30 ? "deadline-soon" : "muted"}>
@@ -127,7 +132,7 @@ function InvoiceRow({ inv, expanded, isBilling, role, onToggle, onChanged, act }
         <td>{formatDate(inv.service_date)}</td>
         <td className="num">{rands(inv.total_cents)}</td>
         <td className="num">Balance {rands(inv.balance_cents)}</td>
-        <td><Pill s={inv.status} /> <Pill s={inv.claim_status} prefix="Claim: " />
+        <td><Pill s={inv.status} /> {hasClaim && <Pill s={inv.claim_status} prefix="Claim: " />}
           {deadline && <><br /><small>{deadline}</small></>}</td>
       </tr>
       {expanded && (
@@ -139,10 +144,15 @@ function InvoiceRow({ inv, expanded, isBilling, role, onToggle, onChanged, act }
             {inv.lines.map((l, i) => <tr key={i}><td>{l.code}</td><td>{l.description}</td><td>× {l.quantity}</td>
               <td>{rands(l.unit_cents * l.quantity)}</td></tr>)}
           </tbody></table>}
-          <p>Estimated medical aid portion {rands(inv.medical_aid_estimate_cents)}, estimated patient portion{" "}
-            {rands(inv.patient_estimate_cents)} <span className="muted">(estimates until the medical aid responds)</span></p>
+          {!["partially_paid", "paid", "closed"].includes(inv.claim_status) && <p>{inv.estimate_basis === "not_checked"
+            ? <>Claimed from the medical aid: {rands(inv.medical_aid_estimate_cents)}. What the patient pays: <span className="muted">not known until benefits are checked</span></>
+            : inv.medical_aid_estimate_cents === 0 ? <>The patient pays {rands(inv.patient_estimate_cents)}</>
+              : <>Estimated medical aid portion {rands(inv.medical_aid_estimate_cents)}, estimated patient portion{" "}
+                {rands(inv.patient_estimate_cents)} <span className="muted">(from the benefit check, until the medical aid pays)</span></>}</p>}
+          {inv.awaiting_medical_aid_cents > 0 && <p>{rands(inv.awaiting_medical_aid_cents)} is still with the medical aid. The patient owes{" "}
+            {rands(inv.balance_cents - inv.awaiting_medical_aid_cents)} now.</p>}
           {inv.payments.map((p) => <p key={p.id} className="muted">Paid {rands(p.amount_cents)} by {label(p.method)}
-            {p.reference ? ` (${p.reference})` : ""} on {formatDate(p.received_at)}</p>)}
+            {p.reference ? ` (${p.reference})` : ""} on {formatDate(p.received_at)}. <Link href={`/receipt/${p.id}`}>{p.method === "credit_note" ? "Credit note" : "Receipt"}</Link></p>)}
 
           {inv.status === "draft" && (
             <p className="row">
@@ -164,27 +174,10 @@ function InvoiceRow({ inv, expanded, isBilling, role, onToggle, onChanged, act }
               <button type="submit">Record payment</button>
             </form>
           )}
-          {inv.claim_note && <p className="muted">Claim note: {inv.claim_note}</p>}
-          {inv.status === "approved" && isBilling && !rejecting && (
-            <p className="row">
-              <span>Medical aid claim:</span>
-              {["submitted", "accepted"].map((s) => (
-                <button key={s} className="small secondary" onClick={() => act(`/invoices/${inv.id}/claim-status`, { claim_status: s })}>
-                  Mark {s}</button>
-              ))}
-              <button className="small secondary" onClick={() => setRejecting(true)}>Mark rejected</button>
-            </p>
-          )}
-          {rejecting && (
-            <form className="row" onSubmit={(e) => { e.preventDefault(); setRejecting(false);
-              act(`/invoices/${inv.id}/claim-status`, { claim_status: "rejected", note: rejectReason }); }}>
-              <span>Why was it rejected?</span>
-              <select value={rejectReason} onChange={(e) => setRejectReason(e.target.value)}>
-                {CLAIM_REJECTION_REASONS.map((r) => <option key={r}>{r}</option>)}
-              </select>
-              <button type="submit" className="small danger">Mark rejected</button>
-              <button type="button" className="small secondary" onClick={() => setRejecting(false)}>Cancel</button>
-            </form>
+          {hasClaim && inv.status !== "void" && (
+            <p>{inv.claim_note && <span className="muted">Claim: {inv.claim_note}. </span>}
+              <button type="button" className="small secondary" onClick={openClaim}>Open the claim</button>
+              {claimError && <span className="error" role="alert"> {claimError}</span>}</p>
           )}
         </td></tr>
       )}

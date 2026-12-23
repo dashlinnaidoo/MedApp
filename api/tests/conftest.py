@@ -1,5 +1,10 @@
 import os
 
+# Set before the app loads its settings: no real push messages and no job thread.
+os.environ["PUSH_PROVIDER"] = "console"
+os.environ["RUN_JOBS"] = "false"
+
+import bcrypt
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -16,12 +21,28 @@ from app.security import hash_password
 TEST_DB = os.environ.get("TEST_DATABASE_URL")
 
 
+@pytest.fixture(scope="session", autouse=True)
+def quick_password_hashes():
+    """The real cost factor makes every test sign-in take a quarter of a second."""
+    real = bcrypt.gensalt
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("app.security.bcrypt.gensalt", lambda rounds=4, prefix=b"2b": real(4, prefix))
+        yield
+
+
 @pytest.fixture(autouse=True)
 def ordinary_days(request, monkeypatch):
     """Tests book "today" and "tomorrow", so treat every day as a normal one,
     or they would fail around Christmas. Tests about holidays opt out."""
     if "public_holidays" not in request.keywords:
         monkeypatch.setattr("app.scheduling.holiday_name", lambda day: None)
+
+
+@pytest.fixture(autouse=True)
+def always_daytime(request, monkeypatch):
+    """The waiting list only makes offers during the day, and tests also run at night."""
+    if "sending_hours" not in request.keywords:
+        monkeypatch.setattr("app.waitlist.within", lambda *_: True)
 
 
 @pytest.fixture()

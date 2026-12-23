@@ -1,5 +1,5 @@
 from datetime import date, datetime, timedelta, timezone
-from typing import Annotated, Literal
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit
+from .. import audit, claims
 from ..billing import (
     account_holder,
     estimate_medical_aid,
@@ -129,6 +129,7 @@ def edit_invoice(invoice_id: str, body: InvoiceUpdate, user: Cashier, db: DB):
     """Billing edits a draft freely. Reception adds the price list items for what
     the doctor wrote under "Procedures done", at the price on the list."""
     inv = _inv(db, user.practice_id, invoice_id)
+    claims.lock_for_payment(db, inv)
     if inv.status != InvoiceStatus.draft:
         raise HTTPException(409, "Only draft invoices can be edited. Void and re-issue instead.")
     if user.role == Role.receptionist:
@@ -143,6 +144,7 @@ def edit_invoice(invoice_id: str, body: InvoiceUpdate, user: Cashier, db: DB):
         inv.lines.extend(InvoiceLine(**line.model_dump()) for line in body.lines)
     if body.medical_aid_estimate_cents is not None:
         inv.medical_aid_estimate_cents = body.medical_aid_estimate_cents
+        claims.follow_amount(db, inv, user)
     elif body.lines is not None:
         c = db.get(Consultation, inv.consultation_id) if inv.consultation_id else None
         inv.medical_aid_estimate_cents = estimate_medical_aid(db, inv, c.bill_to if c else "private")
@@ -155,6 +157,7 @@ def edit_invoice(invoice_id: str, body: InvoiceUpdate, user: Cashier, db: DB):
 @router.post("/invoices/{invoice_id}/approve", response_model=InvoiceOut)
 def approve(invoice_id: str, user: Approver, db: DB):
     inv = _inv(db, user.practice_id, invoice_id)
+    claims.lock_for_payment(db, inv)
     if inv.status != InvoiceStatus.draft:
         raise HTTPException(409, "Invoice is not a draft")
     if not inv.lines:
@@ -163,6 +166,8 @@ def approve(invoice_id: str, user: Approver, db: DB):
     inv.approved_by, inv.approved_at = user.id, datetime.now(timezone.utc)
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="approve",
                  entity="invoice", entity_id=inv.id)
+    if inv.medical_aid_estimate_cents:
+        claims.refresh(db, claims.ensure_claim(db, inv), inv)
     db.commit()
     return to_out(db, inv)
 
@@ -170,9 +175,11 @@ def approve(invoice_id: str, user: Approver, db: DB):
 @router.post("/invoices/{invoice_id}/void", response_model=InvoiceOut)
 def void(invoice_id: str, user: BillingStaff, db: DB):
     inv = _inv(db, user.practice_id, invoice_id)
+    claims.lock_for_payment(db, inv)
     if paid_cents(inv) > 0:
         raise HTTPException(409, "Invoice has payments. Issue a credit note instead.")
     inv.status = InvoiceStatus.void
+    claims.invoice_voided(db, inv, user)
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="void",
                  entity="invoice", entity_id=inv.id)
     db.commit()
@@ -182,6 +189,7 @@ def void(invoice_id: str, user: BillingStaff, db: DB):
 @router.post("/invoices/{invoice_id}/payments", response_model=InvoiceOut)
 def record_payment(invoice_id: str, body: PaymentIn, user: Cashier, db: DB):
     inv = _inv(db, user.practice_id, invoice_id)
+    claims.lock_for_payment(db, inv)
     if inv.status != InvoiceStatus.approved:
         raise HTTPException(409, "Approve the invoice before taking payment")
     try:
@@ -191,38 +199,17 @@ def record_payment(invoice_id: str, body: PaymentIn, user: Cashier, db: DB):
     # Protects against duplicate payments (spec section 10).
     if body.amount_cents > total_cents(inv) - paid_cents(inv):
         raise HTTPException(409, "Payment is more than the outstanding balance")
-    if body.reference and any(p.reference == body.reference and p.method == method
-                              for p in inv.payments):
+    if claims.same_reference(inv, method, body.reference):
         raise HTTPException(409, "A payment with this reference was already recorded")
-    inv.payments.append(Payment(practice_id=user.practice_id, amount_cents=body.amount_cents,
-                                method=method, reference=body.reference, received_by=user.id))
-    if method == PaymentMethod.medical_aid:
-        inv.claim_status = "paid" if paid_cents(inv) >= total_cents(inv) \
-            else "partially_paid"
+    payment = Payment(practice_id=user.practice_id, amount_cents=body.amount_cents,
+                      method=method, reference=body.reference, received_by=user.id)
+    inv.payments.append(payment)
+    claims.after_payment(db, inv, user, payment)
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="payment",
                  entity="invoice", entity_id=inv.id,
                  detail={"amount_cents": body.amount_cents, "method": method.value})
     db.commit()
     db.refresh(inv)
-    return to_out(db, inv)
-
-
-class ClaimStatusIn(BaseModel):
-    claim_status: Literal["submitted", "accepted", "rejected", "not_submitted"]
-    note: str | None = None
-
-
-@router.post("/invoices/{invoice_id}/claim-status", response_model=InvoiceOut)
-def set_claim_status(invoice_id: str, body: ClaimStatusIn, user: BillingStaff, db: DB):
-    """Manual claim tracking until a claims switch (Phase 2) reports it automatically."""
-    inv = _inv(db, user.practice_id, invoice_id)
-    if inv.status != InvoiceStatus.approved:
-        raise HTTPException(409, "Only approved invoices can be claimed")
-    inv.claim_status = body.claim_status
-    inv.claim_note = (body.note or "").strip()[:300] or None
-    audit.record(db, practice_id=user.practice_id, actor=user.id, action="claim_status",
-                 entity="invoice", entity_id=inv.id, detail=body.model_dump())
-    db.commit()
     return to_out(db, inv)
 
 
@@ -235,6 +222,8 @@ def cash_up(user: Cashier, db: DB, day: date | None = None):
     start, end = day_bounds(datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc)
                             + timedelta(hours=12))
     pays = db.scalars(select(Payment).where(Payment.practice_id == user.practice_id,
+                                            # A credit note isn't money that came in.
+                                            Payment.method != PaymentMethod.credit_note,
                                             Payment.received_at >= start,
                                             Payment.received_at <= end)).all()
     by_method: dict[str, int] = {}

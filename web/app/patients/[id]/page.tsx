@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import Documents, { CardScan } from "../../Documents";
+import BenefitChecks from "../../BenefitChecks";
 import Choice from "../../Choice";
+import FormAnswers from "../../FormAnswers";
 import Results from "../../Results";
 import StaffNav from "../../StaffNav";
 import {
@@ -97,6 +99,7 @@ export default function PatientProfile() {
           <h1>{p.first_name} {p.last_name}</h1>
           <span className="row" style={{ flex: "0 0 auto" }}>
             <Link href={`/book?patient=${p.id}`}><button>Book</button></Link>
+            <Link href={`/messages?patient=${p.id}`}><button className="secondary">Message</button></Link>
             {isClinician && <a href="#results"><button className="secondary">Results</button></a>}
             <Link href={`/patients/new?guardian=${p.id}`}><button className="secondary">Add dependant</button></Link>
           </span>
@@ -127,6 +130,7 @@ export default function PatientProfile() {
               </span>
             ) : "No medical aid on file. Scan the card with Edit details, or treat as a private patient."}
           </div>
+          {canVerify && (p.medical_aid_number || p.guardian_patient_id) && <BenefitChecks patientId={p.id} />}
           {!edit ? (
             <>
               <table><tbody>
@@ -176,6 +180,7 @@ export default function PatientProfile() {
         </section>
 
         {isClinician && me && <Results patient={p} role={me.role} />}
+        {isClinician && <FormAnswers patientId={p.id} />}
 
         <Documents key={docsVersion} staff paths={{
           list: `/patients/${p.id}/documents`, upload: `/patients/${p.id}/documents`,

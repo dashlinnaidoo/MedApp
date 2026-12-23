@@ -174,10 +174,12 @@ def test_patient_cannot_book_for_stranger(client, reception, practice, monkeypat
 
 
 def test_sign_in_code_goes_by_push_to_registered_phone(client, db_session, practice, monkeypatch):
+    from app.notifications import PushResult
     from app.routers import portal as portal_mod
     pushed = []
     monkeypatch.setattr(portal_mod, "send_push",
-                        lambda tokens, title, body, data=None: pushed.append((tokens, data)) or bool(tokens))
+                        lambda tokens, title, body, data=None:
+                        pushed.append((tokens, data)) or PushResult(ok=bool(tokens)))
     monkeypatch.setattr(portal, "generate_code", lambda: "654321")
     body = {"first_name": "Sarah", "last_name": "Example", "date_of_birth": "1990-04-12",
             "mobile_number": "0820000001", "popia_consent": True}

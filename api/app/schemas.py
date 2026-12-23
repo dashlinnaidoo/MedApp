@@ -157,6 +157,8 @@ class AppointmentIn(BaseModel):
     source: BookingSource = BookingSource.reception
     # Moving a booking: the old one is cancelled together with making this one.
     replaces_id: str | None = None
+    # The time was picked from the open times, so say so when someone else just took it.
+    only_if_open: bool = False
 
     _local = field_validator("starts_at", mode="after")(classmethod(lambda cls, v: _practice_time(v)))
 
@@ -202,12 +204,6 @@ class AppointmentOut(ORM):
     calendar_path: str = ""
 
 
-class QueueEntry(BaseModel):
-    appointment: AppointmentOut
-    patient_name: str
-    estimated_wait_minutes: int | None
-
-
 class StatusIn(BaseModel):
     status: AppointmentStatus
     # e.g. why reception cancelled, kept in the audit trail.
@@ -246,7 +242,7 @@ class OtpRequestIn(BaseModel):
 class OtpVerifyIn(BaseModel):
     practice_id: str
     mobile_number: str
-    code: str
+    code: str = Field(max_length=20)
 
 
 # --- staff & calendars --------------------------------------------------
@@ -279,6 +275,20 @@ class PracticeIn(BaseModel):
 class StaffListOut(StaffOut):
     is_active: bool
     mfa_enabled: bool
+
+
+class MeOut(StaffOut):
+    mfa_enabled: bool = False
+    # Until they do, their sign-in only works for setting it up.
+    must_set_up_mfa: bool = False
+
+
+class MfaSetupIn(BaseModel):
+    code: str | None = Field(default=None, max_length=20)
+
+
+class MfaCodeIn(BaseModel):
+    code: str = Field(max_length=20)
 
 
 class MfaSetupOut(BaseModel):
@@ -327,6 +337,10 @@ class WorkCalendarOut(BaseModel):
 
 class HolidayWorkIn(BaseModel):
     works_public_holidays: bool
+
+
+class PracticeNameOut(BaseModel):
+    name: str
 
 
 class ClosedOut(BaseModel):
@@ -432,6 +446,20 @@ class ConsultationUpdate(BaseModel):
     procedures_note: str | None = None
     # Required when changing a signed consultation.
     amendment_reason: str | None = None
+    # The version the screen started from. An older one is refused, so nothing newer is lost.
+    base_version: int | None = None
+    # The screen saved by itself while somebody typed.
+    autosave: bool = False
+
+    @model_validator(mode="after")
+    def _autosave_says_from_what(self):
+        if self.autosave and self.base_version is None:
+            raise FormError("Reload this page to keep saving.")
+        return self
+
+
+class SignIn(BaseModel):
+    base_version: int | None = None
 
 
 class ConsultationOut(ORM):
@@ -552,6 +580,11 @@ class InvoiceOut(BaseModel):
     patient_estimate_cents: int
     # Part of the balance a medical aid has been asked for and hasn't answered yet.
     awaiting_medical_aid_cents: int = 0
+    # Part of the balance the practice still has to claim.
+    to_send_medical_aid_cents: int = 0
+    # "checked": the split comes from a benefit check. "not_checked": all of it is
+    # claimed, and what the patient pays isn't known yet.
+    estimate_basis: str = "not_checked"
     claim_status: str
     claim_note: str | None = None
     # Medical Schemes Act reg 6: a scheme may refuse a claim sent after the end of
@@ -580,14 +613,35 @@ class AgedDebtOut(BaseModel):
 
 class StatementOut(BaseModel):
     invoices: list[InvoiceOut]
-    # What the patient must pay now, without what is still with the medical aid.
+    # What the patient must pay now, without what is with the medical aid or still goes to it.
     balance_cents: int
     awaiting_medical_aid_cents: int = 0
+    to_send_medical_aid_cents: int = 0
 
 
 class DeviceIn(BaseModel):
     push_token: str = Field(min_length=10, max_length=200)
     platform: str = "unknown"
+
+
+class PortalMessageOut(BaseModel):
+    id: str
+    patient_id: str
+    patient_name: str
+    title: str
+    body: str
+    # What it is about, e.g. {"type": "visit_summary"}, so the app can open the right screen.
+    data: dict
+    created_at: datetime
+
+
+class PrintMessageOut(BaseModel):
+    id: str
+    patient_id: str
+    patient_name: str
+    title: str
+    body: str
+    created_at: datetime
 
 
 class CodeRequestOut(BaseModel):
@@ -835,3 +889,103 @@ class SignupIn(PersonChecks):
 class SignupCardOut(BaseModel):
     details: CardDetailsOut | None = None
     message: str
+
+
+# --- tasks --------------------------------------------------------------
+class TaskIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    kind: Literal["general", "clinical"] = "general"
+    detail: str = Field(default="", max_length=2000)
+    assigned_role: Role | None = None
+    assigned_to_id: str | None = None
+    priority: Literal["urgent", "high", "normal", "low"] = "normal"
+    due_at: datetime | None = None
+    patient_id: str | None = None
+    appointment_id: str | None = None
+    # Made up by the screen for each new form, so a double tap adds one task.
+    request_id: str | None = Field(default=None, max_length=60)
+
+    @field_validator("title")
+    @classmethod
+    def _title_not_blank(cls, v: str):
+        if not v.strip():
+            raise FormError("Say what needs to be done.")
+        return v
+
+
+class TaskAssignIn(BaseModel):
+    assigned_to_id: str | None = None
+
+
+class TaskOutcomeIn(BaseModel):
+    outcome: str = Field(default="", max_length=300)
+
+
+class TaskNoteIn(BaseModel):
+    note: str = Field(min_length=1, max_length=1000)
+
+
+class TaskOut(ORM):
+    id: str
+    kind: str
+    kind_label: str = ""
+    clinical: bool = False
+    title: str
+    detail: str
+    status: str
+    priority: str
+    assigned_role: str
+    assigned_to_id: str | None
+    assigned_to_name: str = ""
+    due_at: datetime | None
+    overdue: bool = False
+    needs_outcome: bool = False
+    escalated_at: datetime | None
+    patient_id: str | None
+    patient_name: str = ""
+    appointment_id: str | None
+    invoice_id: str | None
+    related_type: str | None
+    related_id: str | None
+    completion_criteria: str
+    link: str | None
+    created_at: datetime
+    completed_at: datetime | None
+    outcome: str | None
+
+
+class TaskEventOut(ORM):
+    action: str
+    actor_name: str
+    note: str
+    at: datetime
+
+
+class TaskDetailOut(TaskOut):
+    events: list[TaskEventOut]
+
+
+class TaskKindCount(BaseModel):
+    kind: str
+    label: str
+    count: int
+
+
+class TaskSummaryOut(BaseModel):
+    total: int
+    mine: int
+    urgent: int
+    overdue: int
+    kinds: list[TaskKindCount]
+
+
+class TaskPersonOut(ORM):
+    id: str
+    full_name: str
+    role: Role
+
+
+class ActivityOut(BaseModel):
+    at: datetime
+    what: str
+    who: str

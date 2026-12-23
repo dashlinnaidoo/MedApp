@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from app.jobs import send_reminders
-from app.models import OutboundMessage, Role, Tariff
+from app.models import OutboundMessage, Role, StaffUser, Tariff
 
 from .conftest import add_all_day_schedule, login, make_staff, patient_token
 
@@ -19,6 +19,9 @@ def setup_team(client, db, practice):
                         ("bill@a.test", Role.billing_admin), ("mgr@a.test", Role.practice_manager),
                         ("desk@a.test", Role.receptionist)]:
         make_staff(db, practice, email, role)
+    # Medical aid claims need both numbers.
+    practice.bhf_practice_number = "1234567"
+    db.query(StaffUser).filter_by(practice_id=practice.id, role=Role.doctor).one().hpcsa_number = "MP0000001"
     db.add(Tariff(practice_id=practice.id, code="0190", description="GP consultation",
                   amount_cents=50000))
     db.commit()

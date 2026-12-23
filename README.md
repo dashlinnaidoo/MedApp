@@ -18,12 +18,14 @@ Phase 2 adds.
 
 ## A visit, step by step
 
-1. **Before the visit.** The patient's medical aid card photo (scanned when they sign up or update their details)
-   appears in reception's **Medical aid to verify** list. Reception checks the details against the photo and presses
-   Verify. Changing any medical aid detail later clears the check.
+1. **Before the visit.** The patient gets ready in the app, on the website, or from the link in the booking message
+   (it asks for the date of birth): details, medical aid card, the practice's forms, privacy consent and the cost.
+   Reception's **Getting ready for visits** lists what is still missing for the next three days, and can send the
+   link again or do the steps together. Reception checks the medical aid against the card photo and presses Verify.
+   Changing any medical aid detail later clears the check.
 2. **Reminders.** The patient gets a reminder a week before and a day before, each with an "add to calendar" link
-   (the calendar file also sets its own alerts a day and two hours before). Run `python -m app.jobs reminders`
-   every 15 minutes, e.g. from Windows Task Scheduler.
+   (the calendar file also sets its own alerts a day and two hours before). Reminders go out by themselves
+   while the API is running; nothing needs to be scheduled.
 3. **Arriving.** The patient presses **I'm here** in the app or patient website, or checks in at reception or the kiosk.
 4. **The nurse.** On the waiting room list, the nurse presses **Call in**. The patient's phone shows "It's your turn,
    please go to Room 2". The nurse records vitals and presses **Vitals done: send to the doctor**. The patient
@@ -35,16 +37,28 @@ Phase 2 adds.
 6. **Sign and finish.** The patient gets a message that their visit summary is ready, and reads it in the app or
    patient website. The doctor can write the summary or let it be made from the visit.
 7. **Billing.** Reception's **Seen today: notes and billing** list shows the doctor's notes and billing instructions.
-   Reception presses **Send to medical aid** (or **Bill the patient**). Until a claims switch is connected, sending
-   marks the claim as submitted for tracking on the Billing page.
+   Reception sends the claim to the scheme the way the practice always has, then presses **Mark claim as sent**
+   (or **Bill the patient**). MediFlow doesn't send claims. The **Claims** page checks each claim before it goes,
+   then follows it until it is paid: the scheme's answer, payments, rejections, short payments and what to do next.
 
 ## What it does
+
+**Tasks** (practice web app, and the phone app for doctors and nurses)
+- One list of what needs doing, grouped by the kind of work: results to review, bookings to move, medical
+  aids to verify, and tasks people add. Each person sees their role's work; clinical tasks show only to
+  doctors and nurses
+- Most tasks open and close by themselves with the work. Overdue ones move up and go to the practice manager
+  (clinical ones to the doctors), with a notification on their phones
+- **Tasks and history** on the day sheet shows what is still to do for a visit and who did what
+- **Messages to print** lists messages for patients who have no phone
 
 **Reception**
 - Today's list and live waiting room, updating on every screen as patients move through
 - Book from doctors' open slots, phone bookings, walk-ins, no-shows
 - South African public holidays, doctors' days off and practice closures can't be booked; patients already
   booked at those times are listed under **Bookings to move**
+- Each kind of visit has its own length and price. Times doctors keep for urgent visits show only to staff
+- A waiting list: a time that opens up is offered to one patient at a time, who has 30 minutes to take it
 - Register patients (with duplicate warnings and POPIA consent) and their dependants
 - Waiting-room kiosk: patients check in with their booking code or ID number
 
@@ -88,15 +102,18 @@ Phase 2 adds.
 - Approve, void, record payments (card, cash, EFT, medical aid), with protection against
   duplicate payments and overpayments
 - Estimated medical aid and patient portions, kept separate from confirmed claim results
-- Manual claim status tracking (submitted, accepted, rejected) until Phase 2 connects a claims switch
+- A Claims page: checks before sending, benefit checks, scheme answers, one scheme payment across several
+  claims, short payments, reminders to follow up, and receipts. Staff send claims to the scheme themselves
 - Daily cash-up and outstanding accounts by age
 - The date by which each medical aid claim must be sent (four months from the date of service)
 
 **Practice manager**
 - Practice details (address, practice number, VAT number) and each clinician's HPCSA or SANC number
   and qualification, which print on prescriptions and medical certificates as South African law requires
+- Kinds of visit, the forms patients fill in beforehand, and the documents each medical aid asks for
 - Add and deactivate staff, set roles and any doctor's calendar, and close the whole practice for a day
-- Authenticator-app MFA for any staff member
+- Two-step sign-in with an authenticator app for any staff member, which the practice can require. The manager can
+  reset it for a colleague who lost their phone
 
 **Phone app** starts by asking "patient" or "doctor or nurse"
 - Doctors and nurses: today's appointments, the live waiting room, patient summaries with
@@ -108,6 +125,10 @@ Phase 2 adds.
 - Book from real open times, cancel, and book for children or elderly family
 - See their account balance
 - Scan their medical aid card, scripts and sick notes, and share a sick note with an employer
+- **Messages** has two parts. In *Conversations* a patient asks the practice a question: opening hours, prices,
+  directions, open times and what they owe are answered straight away, and everything else waits for a person.
+  Medical questions go only to nurses and doctors, and possible emergencies get the emergency numbers at once.
+  *Notices* keeps everything the practice sent, even when the notification was missed
 - Messages go by app, SMS, WhatsApp, email, a caregiver's phone, or a printed card for
   patients with no phone
 
@@ -168,11 +189,15 @@ actions and the patient's check-in code ticket. Status colours carry meaning onl
 blue with a clinician, green seen, red alerts. The phone app (`mobile/src/ui.tsx`) and the web app
 (`web/app/globals.css`) share the same palette.
 
-### Send appointment reminders
+### Timed jobs
+Reminders, overdue tasks, the task check and the visits to get ready run by themselves every 15 minutes inside the
+API, and the waiting list every minute. With several
+servers, each job runs on one of them. The last run and any error are in the `job_runs` table. Set
+`RUN_JOBS=false` to turn this off. To run one straight away:
 ```powershell
-cd api; .venv\Scripts\activate; python -m app.jobs reminders
+cd api; .venv\Scripts\activate; python -m app.jobs reminders     # or: all
 ```
-In production, run this every 15 minutes with a scheduler.
+If you scheduled this command yourself before, you can delete that schedule.
 
 ## Using PostgreSQL
 ```powershell
@@ -187,7 +212,7 @@ Schema changes are made with Alembic: change `app/models.py`, then
 
 ## Tests
 ```powershell
-cd api; pytest                  # 101 tests: roles, data separation, consultations, billing, booking, days off, reminders, documents, full visit walkthroughs
+cd api; pytest                  # roles, data separation, tasks, messages, timed jobs, consultations, billing, booking, days off, reminders, documents, full visit walkthroughs
 cd web; npm run build
 cd mobile; npm run typecheck
 ```
