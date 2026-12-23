@@ -134,7 +134,7 @@ def test_a_task_ticked_off_without_a_result_comes_back_after_a_week(client, h, d
     assert tasks(db_session, e) == []
     run(db_session, now + timedelta(days=8))
     [t] = tasks(db_session, e)
-    client.post(f"/tasks/{t.id}/cancel", json={"reason": "Never taken"}, headers=h["nurse"])
+    client.post(f"/tasks/{t.id}/cancel", json={"outcome": "Never taken"}, headers=h["nurse"])
     run(db_session, now + timedelta(days=30))
     assert tasks(db_session, e) == []
 

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import StaffNav from "../StaffNav";
 import BookingSetup from "./BookingSetup";
+import AutomaticMessages from "./AutomaticMessages";
 import PatientAnswers from "./PatientAnswers";
 import { DaysOff } from "../WorkCalendar";
 import { api, label, type DayOff, type Practice, type Role } from "@/lib/api";
@@ -104,6 +105,7 @@ export default function StaffAdmin() {
         )}
 
         {me && <PatientAnswers />}
+        {me && <AutomaticMessages />}
 
         <section className="card">
           <h2>Staff</h2>

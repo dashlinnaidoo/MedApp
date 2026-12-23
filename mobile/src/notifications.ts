@@ -111,6 +111,29 @@ export function onConversationTapped(cb: (conversationId: string) => void) {
   }
 }
 
+/** What a notification from the practice is about, e.g. {type: "visit_summary", consultation_id}. */
+export type NoticeData = { type?: string; consultation_id?: string; appointment_id?: string };
+
+/** The same for every other notification: calls back with what it is about. */
+export function onNoticeTapped(cb: (data: NoticeData) => void) {
+  const handle = (r: Notifications.NotificationResponse | null) => {
+    const data = r?.notification.request.content.data as NoticeData | undefined;
+    if (r?.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+    if (!data?.type || data.type === "conversation" || data.type === "login_code") return;
+    Notifications.clearLastNotificationResponse();
+    cb(data);
+  };
+  try {
+    const sub = Notifications.addNotificationResponseReceivedListener(handle);
+    try { handle(Notifications.getLastNotificationResponse()); }
+    catch (e) { console.warn("Couldn't read the tapped notification", e); }
+    return () => sub.remove();
+  } catch (e) {
+    console.warn("Notification listener unavailable", e);
+    return () => {};
+  }
+}
+
 /** Expo push token for this phone, or null where remote push isn't available
  *  (simulators, Expo Go on Android, or before `eas init` sets a project id). */
 export async function getPushToken(): Promise<string | null> {

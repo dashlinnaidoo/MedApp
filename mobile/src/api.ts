@@ -73,7 +73,7 @@ export type Task = {
 
 /** Something the practice told the patient. */
 export type PortalMessage = { id: string; patient_id: string; patient_name: string; title: string; body: string;
-  data: { type?: string }; created_at: string };
+  data: { type?: string; consultation_id?: string; appointment_id?: string }; created_at: string };
 
 /** "Tue 22 Dec, 14:00" */
 export const shortWhen = (iso: string) => new Date(iso).toLocaleString("en-ZA", {

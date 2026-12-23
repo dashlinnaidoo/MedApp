@@ -3,21 +3,24 @@ import { ActivityIndicator, Linking, Pressable, RefreshControl, ScrollView, Text
 import {
   API_URL, FLAG_TEXT, TIME_ZONE, api, rangeText, type Appointment, type Patient, type PatientResult, type Visit,
 } from "../api";
-import { onConversationTapped, showNotification } from "../notifications";
+import { onConversationTapped, onNoticeTapped, showNotification, type NoticeData } from "../notifications";
 import { CardScanButton, DocCard, KIND, KINDS, ScanForm, uploadDoc, type Doc, type DocKind } from "../documents";
 import { DEPENDANT_CODES, MEDICAL_AID_SCHEMES, PATIENT_VISIT_TYPES } from "../options";
 import { Button, Field, Header, Pick, Section, c, s } from "../ui";
 import { aboutType } from "../beforeVisit";
+import type { BookAgain } from "../afterVisit";
 import { JoinWaitlist, MoveVisit, MyWaitlist, UpcomingVisits, useVisitTypes } from "./BeforeVisit";
+import VisitCheckout from "./Checkout";
 import { useUnreadMessages } from "./Conversations";
 import Messages from "./Messages";
 import Prepare from "./Prepare";
+import Repeats from "./Repeats";
 
 type Me = Patient & { mobile_number: string | null; email: string | null; contact_channel: string;
   medical_aid_plan: string | null; dependant_code: string | null };
 type Practitioner = { id: string; full_name: string };
 type View_ = "home" | "book" | "details" | "details-scan" | "documents" | "results" | "visits" | "messages"
-  | "prepare" | "move";
+  | "prepare" | "move" | "visit" | "repeats";
 
 const IN_PROGRESS = ["checked_in", "with_nurse", "ready_for_doctor", "with_doctor"];
 const dayOf = (iso: string | Date) => new Date(iso).toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
@@ -46,12 +49,32 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
   const [refreshing, setRefreshing] = useState(false);
   // The visit being prepared or moved.
   const [appt, setAppt] = useState<Appointment | null>(null);
+  const [visitId, setVisitId] = useState("");
+  // What to fill in on the booking screen, e.g. for a follow-up.
+  const [prefill, setPrefill] = useState<BookAgain | null>(null);
+  const [toSend, setToSend] = useState(0);
   const [error, setError] = useState("");
   const lastCall = useRef<Record<string, string>>({});
   const unread = useUnreadMessages(token, view);
   // Tapping "You have a new message" opens that conversation.
   const [tapped, setTapped] = useState<{ id: string } | null>(null);
   useEffect(() => onConversationTapped((id) => { setTapped({ id }); setView("messages"); }), []);
+  const openVisit = (id: string) => { setVisitId(id); setView("visit"); };
+  const book = (b: BookAgain | null) => { setPrefill(b); setView("book"); };
+  const bookAgain = useCallback((query: string) => {
+    api<BookAgain>(`/portal/book-again?${query}`, {}, token).catch(() => null).then((b) => { setPrefill(b); setView("book"); });
+  }, [token]);
+  /** What a notice opens, from Messages or when its notification was tapped. */
+  const openNotice = useCallback((d: NoticeData) => {
+    if (d.type === "visit_summary" && d.consultation_id) { setVisitId(d.consultation_id); setView("visit"); }
+    else if (d.type === "visit_summary") setView("visits");
+    else if (d.type === "follow_up" && d.consultation_id) bookAgain(`visit=${d.consultation_id}`);
+    else if (d.type === "missed_visit" && d.appointment_id) bookAgain(`appointment=${d.appointment_id}`);
+    else if (d.type === "repeat") setView("repeats");
+    else if (d.type === "results") setView("results");
+    else setView("home");
+  }, [bookAgain]);
+  useEffect(() => onNoticeTapped(openNotice), [openNotice]);
 
   const load = useCallback(async () => {
     try {
@@ -59,9 +82,9 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
         api<Me>("/portal/me", {}, token),
         api<Patient[]>("/portal/me/family", {}, token),
         api<Appointment[]>("/portal/appointments", {}, token),
-        api<{ balance_cents: number; awaiting_medical_aid_cents: number }>("/portal/statement", {}, token),
+        api<{ balance_cents: number; awaiting_medical_aid_cents: number; to_send_medical_aid_cents: number }>("/portal/statement", {}, token),
       ]);
-      setMe(m); setFamily(f); setAppts(a); setBalance(st.balance_cents); setWithAid(st.awaiting_medical_aid_cents);
+      setMe(m); setFamily(f); setAppts(a); setBalance(st.balance_cents); setWithAid(st.awaiting_medical_aid_cents); setToSend(st.to_send_medical_aid_cents);
       // Buzz the phone when a nurse or doctor calls the patient in, while the app is open.
       // (A push notification does this when the app is closed, in a store build.)
       for (const x of a) {
@@ -101,12 +124,17 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
     catch (e) { setError((e as Error).message); }
   }
 
-  if (view === "book") return <Book token={token} people={people} onDone={() => { setView("home"); load(); }} />;
+  if (view === "book" && me) return <Book token={token} people={people} start={prefill} onDone={() => { setView("home"); load(); }} />;
   if (view === "prepare" && appt) return <Prepare appointmentId={appt.id} token={token} onDone={() => { setView("home"); load(); }} />;
   if (view === "move" && appt) return <MoveVisit appt={appt} token={token} onDone={() => { setView("home"); load(); }} />;
-  if (view === "messages") return <Messages token={token} tapped={tapped} onOpen={setView} onDone={() => setView("home")} />;
+  if (view === "messages") return <Messages token={token} tapped={tapped} onOpen={(v) => (v === "book" ? book(null) : setView(v))} onNotice={(m) => openNotice(m.data)} onDone={() => setView("home")} />;
   if (view === "results") return <Results token={token} onDone={() => setView("home")} />;
-  if (view === "visits") return <Visits token={token} onDone={() => setView("home")} />;
+  if (view === "visits") return <Visits token={token} onOpen={openVisit} onDone={() => setView("home")} />;
+  if (view === "visit") {
+    return <VisitCheckout key={visitId} id={visitId} token={token} onBook={book} onRepeats={() => setView("repeats")}
+      onAsked={(id) => { setTapped({ id }); setView("messages"); }} onDone={() => setView("visits")} />;
+  }
+  if (view === "repeats") return <Repeats token={token} onOpenVisit={openVisit} onBook={() => book(null)} onDone={() => setView("home")} />;
   if (view === "documents" && me) {
     return <Documents token={token} people={people} onDone={() => setView("home")} />;
   }
@@ -154,7 +182,7 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
         <Button title="Add to my calendar" variant="secondary"
           onPress={() => Linking.openURL(`${API_URL}${next.calendar_path}`).catch(() => setError("Couldn't open your calendar."))} />
       )}
-      <Button title="Book an appointment" variant={next && nextIsToday ? "secondary" : "primary"} onPress={() => setView("book")} />
+      <Button title="Book an appointment" variant={next && nextIsToday ? "secondary" : "primary"} onPress={() => book(null)} />
       {/* Card scanning lives on the details screen, where the card fills in the medical aid fields. */}
       <Button title="Scan my medical aid card" variant="secondary" onPress={() => setView("details-scan")} />
 
@@ -172,10 +200,11 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
           onPress={() => { setTapped(null); setView("messages"); }} />
       </Section>
 
-      <Text style={s.h2}>Visit summaries</Text>
+      <Text style={s.h2}>After your visit</Text>
       <Section>
-        <Text style={s.body}>What the doctor said at each visit: what was found, medicine and follow-up.</Text>
-        <Button title="My visit summaries" variant="secondary" onPress={() => setView("visits")} />
+        <Text style={s.body}>What the doctor said at each visit, what to pay, your documents and what is next.</Text>
+        <Button title="My visits" variant="secondary" onPress={() => setView("visits")} />
+        <Button title="Repeat prescriptions" variant="secondary" onPress={() => setView("repeats")} />
       </Section>
 
       <Text style={s.h2}>Results</Text>
@@ -190,6 +219,7 @@ export default function PatientHome({ token, onSignOut }: { token: string; onSig
         <Text style={[s.h1, { color: balance > 0 ? c.ink : c.done }]}>R {(balance / 100).toFixed(2)}</Text>
         <Text style={s.muted}>{balance > 0 ? "Pay at reception by card, cash or EFT." : "Nothing to pay now."}</Text>
         {withAid > 0 && <Text style={s.body}>R {(withAid / 100).toFixed(2)} has been sent to your medical aid. You only pay what they don&apos;t cover.</Text>}
+        {toSend > 0 && <Text style={s.body}>R {(toSend / 100).toFixed(2)} is to be sent to your medical aid. You don&apos;t have to pay this part now.</Text>}
       </Section>
 
       {family.length > 0 && (
@@ -299,15 +329,18 @@ function nextDays(n: number): Date[] {
 const isoDay = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-function Book({ token, people, onDone }: { token: string; people: Patient[]; onDone: () => void }) {
-  const [forId, setForId] = useState(people[0]?.id);
+function Book({ token, people, onDone, start = null }: { token: string; people: Patient[]; onDone: () => void; start?: BookAgain | null }) {
+  const [forId, setForId] = useState(start?.patient_id ?? people[0]?.id);
   const [doctors, setDoctors] = useState<Practitioner[]>([]);
   const [doctorId, setDoctorId] = useState<string>();
-  const [day, setDay] = useState(nextDays(2)[1]);
+  // Three weeks from today, or around the day the doctor asked for.
+  const ahead = start?.day ? nextDays(400).findIndex((d) => isoDay(d) === start.day) : -1;
+  const skip = Math.max(0, ahead - 7);
+  const [day, setDay] = useState(() => (ahead > 0 ? nextDays(ahead + 1)[ahead] : nextDays(2)[1]));
   const [slots, setSlots] = useState<string[] | null>(null);
   const [closed, setClosed] = useState("");
   const types = useVisitTypes(token, PATIENT_VISIT_TYPES);
-  const [chosen, setVisitType] = useState("");
+  const [chosen, setVisitType] = useState(start?.visit_type ?? "");
   const type = types.find((t) => t.name === chosen) ?? types[0];
   const visitType = type.name;
   const [tries, setTries] = useState(0);
@@ -318,9 +351,9 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
   useEffect(() => {
     api<Practitioner[]>("/portal/practitioners", {}, token).then((d) => {
       setDoctors(d);
-      if (d[0]) setDoctorId(d[0].id);
+      setDoctorId((d.find((x) => x.id === start?.practitioner_id) ?? d[0])?.id);
     });
-  }, [token]);
+  }, [token, start]);
 
   useEffect(() => {
     if (!doctorId) return;
@@ -396,7 +429,7 @@ function Book({ token, people, onDone }: { token: string; people: Patient[]; onD
       <Chips items={doctors} value={doctorId} onPick={setDoctorId} text={(d) => d.full_name} />
       <Text style={s.label}>Day</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-        {nextDays(21).map((d) => {
+        {nextDays(skip + 21).slice(skip).map((d) => {
           const on = isoDay(d) === isoDay(day);
           return (
             <Pressable key={isoDay(d)} onPress={() => setDay(d)} accessibilityRole="radio"
@@ -526,7 +559,7 @@ function Results({ token, onDone }: { token: string; onDone: () => void }) {
 }
 
 
-function Visits({ token, onDone }: { token: string; onDone: () => void }) {
+function Visits({ token, onOpen, onDone }: { token: string; onOpen: (id: string) => void; onDone: () => void }) {
   const [visits, setVisits] = useState<Visit[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -534,7 +567,7 @@ function Visits({ token, onDone }: { token: string; onDone: () => void }) {
   }, [token]);
   return (
     <ScrollView contentContainerStyle={s.pad}>
-      <Header title="Visit summaries" subtitle="Your doctor's summary of each visit." />
+      <Header title="My visits" subtitle="Your doctor's summary of each visit." />
       {!!error && <Text style={s.error}>{error}</Text>}
       {!visits && !error && <ActivityIndicator color={c.primary} />}
       {visits?.length === 0 && <Text style={s.muted}>No visit summaries yet. They appear here after the doctor finishes your visit.</Text>}
@@ -542,6 +575,7 @@ function Visits({ token, onDone }: { token: string; onDone: () => void }) {
         <Section key={v.id} title={new Date(v.seen_on).toLocaleDateString("en-ZA", { day: "numeric", month: "long", year: "numeric", timeZone: TIME_ZONE })}>
           <Text style={s.muted}>{v.patient_name}, seen by {v.doctor_name}</Text>
           <Text style={s.body}>{v.summary}</Text>
+          <Button title="Documents and what to pay" variant="secondary" onPress={() => onOpen(v.id)} />
         </Section>
       ))}
       <Button title="Back" variant="quiet" onPress={onDone} />
