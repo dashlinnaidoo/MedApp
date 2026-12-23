@@ -20,7 +20,7 @@ from ..db import get_db
 from ..models import Appointment, AppointmentStatus, Patient
 from ..realtime import hub
 from ..schemas import CheckInIn, CheckInOut, clean_id
-from ..services import day_bounds, estimate_wait, waiting_queue
+from ..services import day_bounds, estimate_wait, place_in_line, waiting_queue
 
 router = APIRouter(prefix="/checkin", tags=["check-in"])
 
@@ -60,11 +60,10 @@ def check_in(body: CheckInIn, db: Annotated[Session, Depends(get_db)]):
                                   "status": appt.status.value})
 
     q = waiting_queue(db, appt.practice_id)
-    position = next(i for i, a in enumerate(q, start=1) if a.id == appt.id)
     # Only the first name is shown on the kiosk screen, for privacy.
     return CheckInOut(
         first_name=appt.patient.first_name,
         appointment_time=appt.starts_at,
-        queue_position=position,
-        estimated_wait_minutes=estimate_wait(q, appt),
+        queue_position=place_in_line(db, q, appt),
+        estimated_wait_minutes=estimate_wait(db, q, appt),
     )

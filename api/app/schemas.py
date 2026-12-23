@@ -204,12 +204,6 @@ class AppointmentOut(ORM):
     calendar_path: str = ""
 
 
-class QueueEntry(BaseModel):
-    appointment: AppointmentOut
-    patient_name: str
-    estimated_wait_minutes: int | None
-
-
 class StatusIn(BaseModel):
     status: AppointmentStatus
     # e.g. why reception cancelled, kept in the audit trail.

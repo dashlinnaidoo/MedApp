@@ -71,7 +71,14 @@ from ..schemas import (
     TokenOut,
 )
 from ..schemas_before_visit import MoveIn
-from ..services import day_bounds, ensure_number_free, estimate_wait, reserve_calendar, waiting_queue
+from ..services import (
+    day_bounds,
+    ensure_number_free,
+    estimate_wait,
+    place_in_line,
+    reserve_calendar,
+    waiting_queue,
+)
 from ..tasks import close_for_visit
 from .appointments import create_appointment
 from .documents import file_response
@@ -313,9 +320,8 @@ def self_check_in(appointment_id: str, patient: Me, db: DB):
         db.commit()
         hub.notify(appt.practice_id, {"type": "queue.changed", "id": appt.id, "status": "checked_in"})
     q = waiting_queue(db, appt.practice_id)
-    position = next((i for i, a in enumerate(q, start=1) if a.id == appt.id), 1)
-    return SelfCheckInOut(appointment=appt, queue_position=position,
-                          estimated_wait_minutes=estimate_wait(q, appt))
+    return SelfCheckInOut(appointment=appt, queue_position=place_in_line(db, q, appt),
+                          estimated_wait_minutes=estimate_wait(db, q, appt))
 
 
 @router.get("/visits", response_model=list[PortalVisitOut])

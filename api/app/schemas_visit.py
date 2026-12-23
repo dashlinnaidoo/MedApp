@@ -4,7 +4,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
-from .schemas import AppointmentOut
+from .schemas import ORM, AppointmentOut
 
 
 class StaffAppointmentOut(AppointmentOut):
@@ -13,6 +13,31 @@ class StaffAppointmentOut(AppointmentOut):
     nurse_prep: str | None = None
     # What the patient is waiting for, in words. Only for patients who are here today.
     holding_up: str | None = None
+
+
+class BlockerOut(ORM):
+    # payment, bill, medical_aid, forms, vitals or doctor_busy
+    key: str
+    label: str
+    fix_link: str
+
+
+class QueueRowOut(BaseModel):
+    appointment: StaffAppointmentOut
+    patient_name: str
+    estimated_wait_minutes: int
+    # Among the patients for the same doctor; 1 is next.
+    place: int
+
+
+class WaitingNowOut(BaseModel):
+    """A family member in the waiting room, as the patient's own phone shows it."""
+
+    appointment_id: str
+    patient_name: str
+    status: str
+    place: int
+    minutes: int
 
 
 class NursePrepIn(BaseModel):

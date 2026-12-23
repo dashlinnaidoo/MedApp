@@ -8,7 +8,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .models import Appointment, AppointmentStatus, Patient, StaffUser
+from .models import Appointment, AppointmentStatus, Patient, Role, StaffUser
 
 WAITING = (AppointmentStatus.checked_in, AppointmentStatus.with_nurse, AppointmentStatus.ready_for_doctor)
 _REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I confusion
@@ -49,14 +49,51 @@ def waiting_queue(db: Session, practice_id: str) -> list[Appointment]:
     return list(db.scalars(stmt))
 
 
-def estimate_wait(queue: list[Appointment], appt: Appointment) -> int:
-    """Rough estimate: sum of booked durations of everyone ahead."""
-    ahead = 0
-    for a in queue:
-        if a.id == appt.id:
-            break
-        ahead += a.duration_minutes
-    return ahead
+OVERRUN_MINUTES = 5  # a visit that has gone over its time isn't finished yet
+
+
+def _doctors(db: Session, practice_id: str) -> list[str]:
+    return list(db.scalars(select(StaffUser.id).where(
+        StaffUser.practice_id == practice_id, StaffUser.role == Role.doctor, StaffUser.is_active.is_(True))))
+
+
+def _ahead(db: Session, queue: list[Appointment], appt: Appointment) -> tuple[list[Appointment], list[str]]:
+    """Who goes in before this patient, and the doctors who could see them. With one doctor in
+    the practice everybody waits for that doctor, also when nobody chose one."""
+    doctors = _doctors(db, appt.practice_id)
+    before = queue[:next((i for i, a in enumerate(queue) if a.id == appt.id), len(queue))]
+    if appt.practitioner_id is None or doctors == [appt.practitioner_id]:
+        return before, doctors
+    return [a for a in before if a.practitioner_id == appt.practitioner_id], [appt.practitioner_id]
+
+
+def minutes_left(db: Session, doctor_id: str, now: datetime) -> int:
+    """How long until this doctor is done with the patient who is inside now."""
+    start, end = day_bounds(now)
+    inside = db.scalars(select(Appointment).where(
+        Appointment.practitioner_id == doctor_id, Appointment.status == AppointmentStatus.with_doctor,
+        Appointment.starts_at >= start, Appointment.starts_at <= end)).first()
+    if inside is None:
+        return 0
+    times = [inside.with_doctor_at, inside.called_at if inside.called_to == "doctor" else None]
+    since = max((t for t in times if t), default=now)
+    return max(inside.duration_minutes - int((now - since).total_seconds() // 60), OVERRUN_MINUTES)
+
+
+def place_in_line(db: Session, queue: list[Appointment], appt: Appointment) -> int:
+    """1 is next. Only people for the same doctor count."""
+    return len(_ahead(db, queue, appt)[0]) + 1
+
+
+def estimate_wait(db: Session, queue: list[Appointment], appt: Appointment,
+                  now: datetime | None = None) -> int:
+    """Rough estimate in minutes: what is left of the visit going on now, and the booked
+    length of everyone ahead for the same doctor. Without a chosen doctor, whoever is free
+    first takes them, so the doctors share the people ahead."""
+    now = now or datetime.now(timezone.utc)
+    ahead, doctors = _ahead(db, queue, appt)
+    left = min((minutes_left(db, d, now) for d in doctors), default=0)
+    return left + round(sum(a.duration_minutes for a in ahead) / max(len(doctors), 1))
 
 
 def reserve_calendar(db: Session, doctor_id: str) -> None:

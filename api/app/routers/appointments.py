@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from .. import audit, prepare, visit_types, waitlist
 from ..activity import visit_activity
+from ..blockers import with_holding_up
 from ..calendar import calendar_url
 from ..db import get_db
 from ..models import (
@@ -29,8 +30,8 @@ from ..scheduling import (
     other_visit,
     slot_length,
 )
-from ..schemas import ActivityOut, AppointmentIn, AppointmentOut, CallIn, QueueEntry, StatusIn
-from ..schemas_visit import StaffAppointmentOut
+from ..schemas import ActivityOut, AppointmentIn, AppointmentOut, CallIn, StatusIn
+from ..schemas_visit import QueueRowOut, StaffAppointmentOut
 from ..security import CLINICAL, FRONT_DESK, require_roles
 from ..services import (
     WAITING,
@@ -39,6 +40,7 @@ from ..services import (
     estimate_wait,
     local_when,
     new_reference,
+    place_in_line,
     reserve_calendar,
     reserve_patient,
     waiting_queue,
@@ -155,7 +157,7 @@ def list_for_day(user: Staff, db: DB, day: Annotated[datetime | None, Query()] =
                Appointment.starts_at >= start, Appointment.starts_at <= end)
         .order_by(Appointment.starts_at)
     )
-    return list(db.scalars(stmt))
+    return [with_holding_up(db, a) for a in db.scalars(stmt)]
 
 
 @router.get("/to-move", response_model=list[AppointmentOut])
@@ -165,14 +167,15 @@ def to_move(user: Staff, db: DB):
     return bookings_to_move(db, user.practice_id, user.id if user.role == Role.doctor else None)
 
 
-@router.get("/queue", response_model=list[QueueEntry])
+@router.get("/queue", response_model=list[QueueRowOut])
 def queue(user: Staff, db: DB):
     q = waiting_queue(db, user.practice_id)
     return [
-        QueueEntry(
-            appointment=a,
-            patient_name=f"{a.patient.first_name} {a.patient.last_name}",
-            estimated_wait_minutes=estimate_wait(q, a),
+        QueueRowOut(
+            appointment=with_holding_up(db, a),
+            patient_name=a.patient_name,
+            estimated_wait_minutes=estimate_wait(db, q, a),
+            place=place_in_line(db, q, a),
         )
         for a in q
     ]
