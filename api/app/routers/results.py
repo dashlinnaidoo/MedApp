@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit
+from .. import audit, expected
 from .. import documents as docs
 from .. import results_catalogue as cat
 from ..db import get_db
@@ -220,6 +220,7 @@ def remove(result_id: str, body: DocumentRemoveIn, user: Clinician, db: DB):
     r = _get(db, user, result_id)
     r.removed_at, r.removed_reason = datetime.now(timezone.utc), body.reason
     _close_review(db, user, r, "The result was removed")
+    expected.result_removed(db, user, r)
     audit.record(db, practice_id=user.practice_id, actor=user.id, action="remove",
                  entity="result", entity_id=r.id, detail={"reason": body.reason})
     db.commit()

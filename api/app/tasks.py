@@ -75,6 +75,10 @@ KINDS: dict[str, KindInfo] = {
         "The patient has been seen, or the referral is closed.",
         clinical=True,
     ),
+    # Reception phones the patient, so this one says nothing about who or why.
+    "referral_check": KindInfo(
+        "Referrals to ask about", "receptionist", "The patient has been, or no longer needs to go."
+    ),
     "move_booking": KindInfo("Bookings to move", "receptionist", "The booking is moved or cancelled."),
     "verify_aid": KindInfo(
         "Medical aid to verify", "receptionist", "The medical aid details are checked against the card."

@@ -1,11 +1,12 @@
 """What patients and staff see after a visit: checkout, documents, repeats, expected results."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
 from .claim_schemas import ReceiptOut, ReceiptPracticeOut
+from .scheduling import local_day
 from .schemas import ORM, FormError, InvoiceLineOut
 
 
@@ -247,3 +248,51 @@ class RepeatDeclineIn(BaseModel):
         if len(v.strip()) < 3:
             raise FormError("Write a short message for the patient.")
         return v
+
+
+# --- tests the doctor is waiting for ----------------------------------------------
+
+
+class ExpectedIn(BaseModel):
+    kind: Literal["lab", "radiology"]
+    description: str = Field(max_length=200)
+    due_on: date
+
+    @field_validator("description")
+    @classmethod
+    def _names_a_test(cls, v: str) -> str:
+        if not v.strip():
+            raise FormError("Say which test you are waiting for.")
+        return v
+
+    @field_validator("due_on")
+    @classmethod
+    def _still_to_come(cls, v: date) -> date:
+        if v < local_day(datetime.now(timezone.utc)):
+            raise FormError("Choose today or a later day.")
+        return v
+
+
+class ExpectedOut(ORM):
+    id: str
+    patient_id: str
+    consultation_id: str | None
+    kind: str
+    description: str
+    due_on: date
+    status: str
+    result_id: str | None
+
+
+class MatchOut(ExpectedOut):
+    likely: bool
+
+
+class MatchIn(BaseModel):
+    result_id: str
+
+
+class PracticeMessages(BaseModel):
+    follow_up_invites: bool
+    missed_visit_messages: bool
+    account_reminders: bool
