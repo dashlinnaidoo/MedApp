@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     # Used to work out what "today" means for the queue and kiosk.
     practice_timezone: str = "Africa/Johannesburg"
 
+    # How many proxies or load balancers stand between visitors and this API and
+    # add to X-Forwarded-For. 0: that header is ignored, since anyone can send it.
+    # Set this when there is one, or everybody seems to come from one address.
+    trusted_proxies: int = 0
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

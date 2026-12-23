@@ -248,7 +248,7 @@ class OtpRequestIn(BaseModel):
 class OtpVerifyIn(BaseModel):
     practice_id: str
     mobile_number: str
-    code: str
+    code: str = Field(max_length=20)
 
 
 # --- staff & calendars --------------------------------------------------

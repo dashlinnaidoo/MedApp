@@ -14,12 +14,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit, prepare, readiness
+from .. import audit, limits, prepare, readiness
 from .. import documents as docs
 from ..config import get_settings
 from ..db import get_db
@@ -257,9 +257,11 @@ def hello(token: str, db: DB):
 
 
 @router.post("/prepare/{token}/open", response_model=PrepSessionOut)
-def open_link(token: str, body: BirthDateIn, db: DB):
+def open_link(token: str, body: BirthDateIn, request: Request, db: DB):
+    tries = limits.open_link(db, request)
     prep, appt = prepare.by_token(db, token)
     prepare.check_birth_date(db, prep, appt, body.date_of_birth)
+    tries.give_back(db)
     return PrepSessionOut(access_token=_session(prep, appt))
 
 

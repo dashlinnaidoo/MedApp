@@ -11,12 +11,12 @@ from typing import Annotated
 
 import bcrypt
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit, booking, visit_types, waitlist
+from .. import audit, booking, limits, visit_types, waitlist
 from .. import documents as docs
 from .. import results_catalogue as cat
 from ..billing import receipt, to_out
@@ -116,8 +116,9 @@ Me = Annotated[Patient, Depends(current_patient)]
 
 
 @router.post("/register", response_model=PatientOut, status_code=201)
-def self_register(practice_id: str, body: PatientIn, db: DB):
+def self_register(practice_id: str, body: PatientIn, request: Request, db: DB):
     """Self-registration from the practice's link or QR code."""
+    limits.register(db, request)
     if db.get(Practice, practice_id) is None:
         raise HTTPException(404, "Practice not found")
     if not body.popia_consent:
@@ -137,8 +138,9 @@ def self_register(practice_id: str, body: PatientIn, db: DB):
 
 
 @router.post("/login/request-code", status_code=202, response_model=CodeRequestOut)
-def request_code(body: OtpRequestIn, db: DB):
+def request_code(body: OtpRequestIn, request: Request, db: DB):
     mobile = normalise_za_mobile(body.mobile_number)
+    limits.ask_for_code(db, "sign-in", mobile or "", request)
     p = db.scalar(select(Patient).where(Patient.practice_id == body.practice_id,
                                         Patient.mobile_number == mobile,
                                         Patient.guardian_patient_id.is_(None)))
@@ -170,8 +172,9 @@ def request_code(body: OtpRequestIn, db: DB):
 
 
 @router.post("/login/verify", response_model=TokenOut)
-def verify_code(body: OtpVerifyIn, db: DB):
+def verify_code(body: OtpVerifyIn, request: Request, db: DB):
     mobile = normalise_za_mobile(body.mobile_number)
+    attempt = limits.CodeTry(db, "sign-in", mobile or "", request)
     err = HTTPException(status.HTTP_401_UNAUTHORIZED, "Code is wrong or has expired")
     p = db.scalar(select(Patient).where(Patient.practice_id == body.practice_id,
                                         Patient.mobile_number == mobile,
@@ -194,6 +197,7 @@ def verify_code(body: OtpVerifyIn, db: DB):
         raise err
     rec.used = True
     db.commit()
+    attempt.succeeded()
     return TokenOut(access_token=_patient_token(p))
 
 

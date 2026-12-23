@@ -22,13 +22,20 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, hashed: str) -> bool:
-    return bcrypt.checkpw(password.encode(), hashed.encode())
+    try:
+        return bcrypt.checkpw(password.encode(), hashed.encode())
+    except ValueError:  # longer than bcrypt takes, so it can't be anyone's password
+        return False
+
+
+# Compared with when nobody has that email, so the answer takes as long.
+NO_ONES_PASSWORD = "$2b$12$C6UzMDM.H6dfI/f/IKcEeO7ZBwbDPVkxPKkSDD3ZbUFV1rCqH1yMG"
 
 
 def verify_mfa(user: StaffUser, code: str | None) -> bool:
     if not user.mfa_secret:
         return True
-    return bool(code) and pyotp.TOTP(user.mfa_secret).verify(code, valid_window=1)
+    return bool(code) and pyotp.TOTP(user.mfa_secret).verify(code.strip(), valid_window=1)
 
 
 def create_access_token(user: StaffUser) -> str:
