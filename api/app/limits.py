@@ -31,7 +31,7 @@ KNOWN_FOR = timedelta(days=30)
 KNOWN = "known:"
 
 WRONG = "Too many wrong tries. Please wait {wait} and try again."
-CODES = ("We've already sent several codes to this number. Please use the newest code, "
+CODES = ("Several codes were already asked for with this number. Please use the newest code, "
          "or wait {wait} before asking for another.")
 CHECK_IN = "Too many tries. Please go to reception, or wait {wait} and try again."
 LINK = "Too many tries. Please wait {wait} and try again, or phone the practice."
