@@ -38,6 +38,13 @@ def ordinary_days(request, monkeypatch):
         monkeypatch.setattr("app.scheduling.holiday_name", lambda day: None)
 
 
+@pytest.fixture(autouse=True)
+def always_daytime(request, monkeypatch):
+    """The waiting list only makes offers during the day, and tests also run at night."""
+    if "sending_hours" not in request.keywords:
+        monkeypatch.setattr("app.waitlist.within", lambda *_: True)
+
+
 @pytest.fixture()
 def db_session():
     if TEST_DB:

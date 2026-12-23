@@ -576,6 +576,8 @@ class InvoiceOut(BaseModel):
     patient_estimate_cents: int
     # Part of the balance a medical aid has been asked for and hasn't answered yet.
     awaiting_medical_aid_cents: int = 0
+    # Part of the balance the practice still has to claim.
+    to_send_medical_aid_cents: int = 0
     # "checked": the split comes from a benefit check. "not_checked": all of it is
     # claimed, and what the patient pays isn't known yet.
     estimate_basis: str = "not_checked"
@@ -607,9 +609,10 @@ class AgedDebtOut(BaseModel):
 
 class StatementOut(BaseModel):
     invoices: list[InvoiceOut]
-    # What the patient must pay now, without what is still with the medical aid.
+    # What the patient must pay now, without what is with the medical aid or still goes to it.
     balance_cents: int
     awaiting_medical_aid_cents: int = 0
+    to_send_medical_aid_cents: int = 0
 
 
 class DeviceIn(BaseModel):

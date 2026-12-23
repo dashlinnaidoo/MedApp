@@ -8,7 +8,11 @@ import { Ask, ConversationList, OFFLINE, Thread, openConversation, type AnswerVi
 export type MessageView = "results" | "visits" | "home" | AnswerView;
 const OPENS: Record<string, { view: MessageView; title: string }> = {
   results: { view: "results", title: "See my results" },
-  visit_summary: { view: "visits", title: "See my visit summary" },
+  visit_summary: { view: "visits", title: "See my visit" },
+  follow_up: { view: "book", title: "Book the follow-up" },
+  missed_visit: { view: "book", title: "Choose another time" },
+  account: { view: "home", title: "See my account" },
+  repeat: { view: "repeats", title: "See my repeat prescriptions" },
   appointment: { view: "home", title: "See my appointments" },
   prepare: { view: "home", title: "Get ready in the app" },
   waitlist: { view: "home", title: "See the open time" },
@@ -16,8 +20,8 @@ const OPENS: Record<string, { view: MessageView; title: string }> = {
 
 /** Everything between this family and the practice: conversations, and the notices it sent.
  *  ``tapped`` is the conversation whose notification was tapped. */
-export default function Messages({ token, tapped, onOpen, onDone }: {
-  token: string; tapped: { id: string } | null; onOpen: (view: MessageView) => void; onDone: () => void;
+export default function Messages({ token, tapped, onOpen, onNotice, onDone }: {
+  token: string; tapped: { id: string } | null; onOpen: (view: MessageView) => void; onNotice: (m: PortalMessage) => void; onDone: () => void;
 }) {
   const [part, setPart] = useState<"chats" | "notices">("chats");
   const [open, setOpen] = useState<ConversationDetail | "new" | null>(null);
@@ -44,13 +48,13 @@ export default function Messages({ token, tapped, onOpen, onDone }: {
     </View>
   );
   return part === "notices"
-    ? <Notices token={token} tabs={tabs} onOpen={onOpen} onDone={onDone} />
+    ? <Notices token={token} tabs={tabs} onNotice={onNotice} onDone={onDone} />
     : <ConversationList token={token} tabs={tabs} error={error} onOpen={show} onAsk={() => setOpen("new")} onDone={onDone} />;
 }
 
 /** Everything the practice sent this family, even when the notification was missed. */
-function Notices({ token, tabs, onOpen, onDone }: {
-  token: string; tabs: ReactNode; onOpen: (view: MessageView) => void; onDone: () => void;
+function Notices({ token, tabs, onNotice, onDone }: {
+  token: string; tabs: ReactNode; onNotice: (m: PortalMessage) => void; onDone: () => void;
 }) {
   const [messages, setMessages] = useState<PortalMessage[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -79,10 +83,10 @@ function Notices({ token, tabs, onOpen, onDone }: {
             <Text style={s.small}>{shortWhen(m.created_at)}</Text>
             <Text style={s.body}>
               {m.body.split(/(https?:\/\/\S+)/).map((part, i) => (i % 2
-                ? <Text key={i} style={s.link} accessibilityRole="link" onPress={() => Linking.openURL(part).catch(() => {})}>{part.includes("/prepare/") ? "get ready on the website" : "calendar link"}</Text>
+                ? <Text key={i} style={s.link} accessibilityRole="link" onPress={() => Linking.openURL(part).catch(() => {})}>{part.includes("/prepare/") ? "get ready on the website" : part.includes("/portal?") ? "open the booking page on the website" : "calendar link"}</Text>
                 : part))}
             </Text>
-            {!!opens && <Button title={opens.title} variant="secondary" onPress={() => onOpen(opens.view)} />}
+            {!!opens && <Button title={opens.title} variant="secondary" onPress={() => onNotice(m)} />}
           </View>
         );
       })}

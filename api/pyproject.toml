@@ -30,7 +30,10 @@ include = ["app*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["public_holidays: use the real public holidays (other tests treat every day as normal)"]
+markers = [
+  "public_holidays: use the real public holidays (other tests treat every day as normal)",
+  "sending_hours: only send during the day, as in real life (other tests may run at night)",
+]
 
 [tool.ruff]
 line-length = 110

@@ -49,7 +49,7 @@ LONG = 30  # words
 class Answer:
     # Empty when there is nothing to say, e.g. after "thank you".
     body: str
-    # The screen its button opens: book, visits, statement or results. "emergency" is an alert.
+    # The screen its button opens: book, visits, statement, results or repeats. "emergency" is an alert.
     action: str | None = None
     # A person must still answer.
     handover: bool = False
@@ -663,11 +663,23 @@ def _account(db: Session, patient: Patient) -> Answer:
     )
     if s.awaiting_medical_aid_cents > 0:
         body += f" {_rands(s.awaiting_medical_aid_cents)} is waiting for an answer from your medical aid."
+    if s.to_send_medical_aid_cents > 0:
+        body += f" {_rands(s.to_send_medical_aid_cents)} is to be sent to your medical aid."
     return Answer(body, action="statement", topic="account")
 
 
 def _repeat(db: Session, patient: Patient) -> Answer:
-    return _pass_on("repeat_prescription")
+    from .conversations import family_ids
+    from .repeats import medicines
+
+    if not medicines(db, set(family_ids(db, patient))):
+        return _pass_on("repeat_prescription")
+    return Answer(
+        "You can ask for more of a medicine under Repeat prescriptions: choose the medicine, and a doctor decides. "
+        "If you need something else, write it here.",
+        action="repeats",
+        topic="repeat_prescription",
+    )
 
 
 def _results(db: Session, patient: Patient) -> Answer:

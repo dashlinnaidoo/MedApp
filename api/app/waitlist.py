@@ -2,7 +2,7 @@
 
 One person at a time has 30 minutes to take it; then it goes to the next. The
 time isn't held meanwhile, so reception can still give it away, and ``accept``
-checks again before booking.
+checks again before booking. A time that opens at night is offered in the morning.
 
 Locks are always taken in the order calendar, patient, offer, so people taking
 times at the same moment wait for each other instead of getting stuck.
@@ -22,6 +22,7 @@ from .models import (
     Appointment,
     AppointmentStatus,
     BookingSource,
+    OpenedTime,
     Patient,
     StaffUser,
     WaitlistEntry,
@@ -30,6 +31,7 @@ from .models import (
 from .notifications import notify_patient
 from .realtime import hub
 from .scheduling import UPCOMING, is_open, local_day, other_visit, slot_length
+from .sending import OFFERS, within
 from .services import local_when, reserve_calendar, reserve_patient
 
 ANSWER_WITHIN = timedelta(minutes=30)
@@ -116,7 +118,7 @@ def offer_slot(
     not_to: str | None = None,
 ) -> WaitlistOffer | None:
     """Offer an opened time to the first waiting patient it suits, except ``not_to``,
-    who just moved away from it. The caller commits."""
+    who just moved away from it. At night it is kept until morning. The caller commits."""
     now = now or datetime.now(timezone.utc)
     starts_at = starts_at.astimezone(timezone.utc)
     if starts_at < now + TOO_LATE:
@@ -124,6 +126,9 @@ def offer_slot(
     db.flush()
     reserve_calendar(db, practitioner_id)
     doctor = db.get(StaffUser, practitioner_id)
+    if not within(now, *OFFERS):
+        _keep_for_morning(db, doctor, starts_at, minutes, not_to)
+        return None
     open_offers = db.scalars(
         select(WaitlistOffer).where(
             WaitlistOffer.practitioner_id == practitioner_id,
@@ -173,6 +178,34 @@ def offer_slot(
         _tell_screens(db, entry.practice_id)
         return offer
     return None
+
+
+def _keep_for_morning(
+    db: Session, doctor: StaffUser, starts_at: datetime, minutes: int, not_to: str | None
+) -> None:
+    """The doctor's calendar is locked, so the same time can't be added twice."""
+    kept = db.scalar(
+        select(OpenedTime).where(OpenedTime.practitioner_id == doctor.id, OpenedTime.starts_at == starts_at)
+    )
+    if kept is None:
+        kept = OpenedTime(practice_id=doctor.practice_id, practitioner_id=doctor.id, starts_at=starts_at)
+        db.add(kept)
+    kept.minutes, kept.not_to = minutes, not_to
+    db.flush()
+
+
+def _offer_kept(db: Session, now: datetime) -> int:
+    """In the morning, offer what opened during the night, if it is still free and far enough ahead."""
+    made = 0
+    for kept in db.scalars(select(OpenedTime).order_by(OpenedTime.starts_at, OpenedTime.id)).all():
+        reserve_calendar(db, kept.practitioner_id)
+        db.delete(kept)
+        offer = offer_slot(
+            db, kept.practitioner_id, kept.starts_at, kept.minutes, now=now, not_to=kept.not_to
+        )
+        made += offer is not None
+        db.commit()
+    return made
 
 
 def _end(db: Session, offer: WaitlistOffer, how: str) -> bool:
@@ -337,6 +370,8 @@ def run(db: Session, now: datetime | None = None) -> int:
             if not gone:
                 offer_slot(db, offer.practitioner_id, offer.starts_at, offer.duration_minutes, now=now)
         db.commit()
+    if within(now, *OFFERS):
+        done += _offer_kept(db, now)
     old = db.scalars(
         select(WaitlistEntry).where(WaitlistEntry.status == "waiting", WaitlistEntry.to_day < local_day(now))
     ).all()

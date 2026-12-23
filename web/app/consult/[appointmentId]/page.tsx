@@ -13,9 +13,10 @@ import ClinicalPanel from "../ClinicalPanel";
 import Referrals from "../Referrals";
 import SaveStatus from "../SaveStatus";
 import { useLeaveWarning } from "../useLeaveWarning";
-import { BILL_TO, TIME_ZONE, api, formatDate, type BillTo, type Consultation, type Patient, type Prescription } from "@/lib/api";
+import { BILL_TO, TIME_ZONE, api, formatDate, type BillTo, type Consultation, type Patient, type Prescription, type Result } from "@/lib/api";
 import { allergyClash } from "@/lib/allergies";
 import { badVitals } from "@/lib/notes";
+import ExpectedTests from "../../ExpectedTests";
 import {
   FOLLOW_UPS, RX_DOSES, RX_DURATIONS, RX_FREQUENCIES, RX_INSTRUCTIONS, RX_ROUTES, SICK_NOTE_DAYS,
 } from "@/lib/options";
@@ -302,6 +303,8 @@ export default function ConsultationScreen() {
                   )}</div>
               </div>
             </section>
+
+            <ExpectedTests patientId={c.patient_id} visitId={c.id} />
 
             {patient && (
               <Documents title="Scans from this visit" staff emptyText="Nothing scanned in this visit yet. Scan the paper prescription or sick note so there is a copy on file."

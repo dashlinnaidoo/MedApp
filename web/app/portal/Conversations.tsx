@@ -5,13 +5,14 @@ import { ChatLog, Composer } from "../Chat";
 import { api, formatWhen, type Patient } from "@/lib/api";
 import { newRequestId, type ChatMessage, type MyConversation, type MyConversationDetail, type QuickButton, type Topic } from "@/lib/messages";
 
-export type OpensTab = "home" | "book" | "results";
+export type OpensTab = "home" | "book" | "results" | "repeats";
 /** What the button under an automatic reply opens. */
 const ACTIONS: Record<string, { tab: OpensTab; text: string }> = {
   book: { tab: "book", text: "Book a visit" },
   visits: { tab: "home", text: "See my visits" },
   statement: { tab: "home", text: "See my account" },
   results: { tab: "results", text: "See my results" },
+  repeats: { tab: "repeats", text: "Ask for a repeat" },
 };
 const OFFLINE = "We couldn't load your messages. Check your internet connection and try again.";
 
@@ -38,11 +39,11 @@ export function useUnreadMessages(token: string | null, tab: string) {
 }
 
 /** Everything between the family and the practice: conversations, and the notices it sent. */
-export default function PortalMessages({ token, onOpen, notices }: {
-  token: string; onOpen: (tab: OpensTab) => void; notices: ReactNode;
+export default function PortalMessages({ token, onOpen, notices, start = null }: {
+  token: string; onOpen: (tab: OpensTab) => void; notices: ReactNode; start?: MyConversationDetail | null;
 }) {
   const [part, setPart] = useState<"chats" | "notices">("chats");
-  const [open, setOpen] = useState<MyConversationDetail | "new" | null>(null);
+  const [open, setOpen] = useState<MyConversationDetail | "new" | null>(start);
   return (
     <>
       <div className="chips" role="group" aria-label="Messages" style={{ marginBottom: "1rem" }}>
@@ -102,7 +103,9 @@ function QuickButtons({ token, busy, onPick }: { token: string; busy: boolean; o
   );
 }
 
-function Ask({ token, onAsked, onBack }: { token: string; onAsked: (c: MyConversationDetail) => void; onBack: () => void }) {
+export function Ask({ token, onAsked, onBack, aboutId, back = "Back to conversations" }: {
+  token: string; onAsked: (c: MyConversationDetail) => void; onBack: () => void; aboutId?: string; back?: string;
+}) {
   const [people, setPeople] = useState<Patient[]>([]);
   const [topics, setTopics] = useState<Topic[]>([]);
   const [about, setAbout] = useState("");
@@ -113,9 +116,9 @@ function Ask({ token, onAsked, onBack }: { token: string; onAsked: (c: MyConvers
   const requestId = useRef(newRequestId());
   useEffect(() => {
     Promise.all([api<Patient>("/portal/me", {}, token), api<Patient[]>("/portal/me/family", {}, token)])
-      .then(([me, family]) => { setPeople([me, ...family]); setAbout(me.id); }).catch(() => setError(OFFLINE));
+      .then(([me, family]) => { setPeople([me, ...family]); setAbout(aboutId ?? me.id); }).catch(() => setError(OFFLINE));
     api<Topic[]>("/portal/conversations/topics", {}, token).then(setTopics).catch(() => {});
-  }, [token]);
+  }, [token, aboutId]);
 
   async function send(body: string, choice?: string) {
     setBusy(true); setError("");
@@ -128,7 +131,7 @@ function Ask({ token, onAsked, onBack }: { token: string; onAsked: (c: MyConvers
 
   return (
     <section className="card">
-      <button className="small secondary" onClick={onBack}>Back to conversations</button>
+      <button className="small secondary" onClick={onBack}>{back}</button>
       <h2 style={{ marginTop: "1rem" }}>What would you like to know?</h2>
       <QuickButtons token={token} busy={busy} onPick={(b) => send(b.text, b.choice)} />
       <h2 style={{ marginTop: "1.5rem" }}>Or write to the practice</h2>

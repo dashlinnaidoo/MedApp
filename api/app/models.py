@@ -102,6 +102,10 @@ class Practice(Base):
     opening_hours: Mapped[str | None] = mapped_column(Text)
     directions: Mapped[str | None] = mapped_column(Text)
     emergency_note: Mapped[str | None] = mapped_column(Text)
+    # Messages the manager can turn off. Empty means on.
+    send_follow_up_invites: Mapped[bool | None] = mapped_column(Boolean)
+    send_missed_visit_messages: Mapped[bool | None] = mapped_column(Boolean)
+    send_account_reminders: Mapped[bool | None] = mapped_column(Boolean)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
 
@@ -985,11 +989,13 @@ class RepeatRequest(Base):
     consultation_id: Mapped[str] = mapped_column(ForeignKey("consultations.id"))
     prescription: Mapped[dict] = mapped_column(JSON, default=dict)
     note: Mapped[str] = mapped_column(Text, default="")
-    # requested, approved, declined
+    # requested, approved, declined, visit (the doctor wants to see the patient first)
     status: Mapped[str] = mapped_column(String(20), default="requested")
     decided_by: Mapped[str | None] = mapped_column(String(36))
     decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     decision_note: Mapped[str] = mapped_column(Text, default="")
+    # The signed prescription an approval created.
+    new_consultation_id: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
 class ExpectedResult(Base):
@@ -1021,3 +1027,38 @@ class Attempt(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     key: Mapped[str] = mapped_column(String(200), index=True)
     at: Mapped[datetime] = mapped_column(UTCDateTime())
+
+
+class DocumentLink(Base):
+    """Opens one document in the phone's browser, once, for a few minutes."""
+
+    __tablename__ = "document_links"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    practice_id: Mapped[str] = mapped_column(ForeignKey("practices.id"), index=True)
+    # Who asked for it. What they may see is checked again when it opens.
+    patient_id: Mapped[str] = mapped_column(ForeignKey("patients.id"))
+    # invoice, prescription, certificate, receipt
+    kind: Mapped[str] = mapped_column(String(20))
+    # The visit, or for a receipt the payment.
+    document_id: Mapped[str] = mapped_column(String(36))
+    token_hash: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
+
+
+class OpenedTime(Base):
+    """A time that opened at night, offered to the waiting list in the morning."""
+
+    __tablename__ = "opened_times"
+    __table_args__ = (UniqueConstraint("practitioner_id", "starts_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    practice_id: Mapped[str] = mapped_column(ForeignKey("practices.id"), index=True)
+    practitioner_id: Mapped[str] = mapped_column(ForeignKey("staff_users.id"))
+    starts_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    minutes: Mapped[int] = mapped_column(Integer, default=15)
+    # The patient who gave the time up.
+    not_to: Mapped[str | None] = mapped_column(String(36))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)

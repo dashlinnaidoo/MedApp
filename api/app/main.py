@@ -17,19 +17,23 @@ from .routers import (
     billing,
     booking_setup,
     checkin,
+    checkout,
     claims,
     clinical_summary,
     consultations,
     conversations,
     documents,
+    expected,
     messages,
     mfa,
     patients,
     portal,
     practice_answers,
+    practice_messages,
     prepare,
     readiness,
     referrals,
+    repeats,
     results,
     signup,
     staff,
@@ -77,7 +81,8 @@ app.add_middleware(
 
 for r in (auth, staff, patients, appointments, checkin, consultations, billing, documents, results, signup,
           portal, visits, tasks, messages, claims, booking_setup, waitlist, prepare, readiness, conversations,
-          practice_answers, visit_flow, arrival, clinical_summary, referrals, mfa):
+          practice_answers, visit_flow, arrival, clinical_summary, referrals, mfa,
+          practice_messages, checkout, repeats, expected):
     app.include_router(r.router)
 app.include_router(conversations.portal_router)
 

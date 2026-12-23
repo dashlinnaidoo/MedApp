@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Choice from "./Choice";
 import { prepare } from "./Documents";
+import ExpectedTests, { MatchOffer } from "./ExpectedTests";
 import {
   FLAG_TEXT, api, apiBlob, formatDate, rangeText,
   type Analyte, type LabValue, type Patient, type Result, type ResultsCatalogue, type Role,
@@ -45,6 +46,7 @@ export default function Results({ patient, role }: { patient: Patient; role: Rol
   const [cat, setCat] = useState<ResultsCatalogue | null>(null);
   const [results, setResults] = useState<Result[] | null>(null);
   const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<Result | null>(null);
   const [trend, setTrend] = useState<string | null>(null);
   const [error, setError] = useState("");
   const isDoctor = role === "doctor" || role === "system_admin";
@@ -80,8 +82,10 @@ export default function Results({ patient, role }: { patient: Patient; role: Rol
       {error && <p className="error">{error}</p>}
       {adding && cat && (
         <ResultForm kind={tab} cat={cat} patient={patient}
-          onDone={(saved) => { setAdding(false); if (saved) load(); }} />
+          onDone={(saved) => { setAdding(false); setAdded(saved); if (saved) load(); }} />
       )}
+      {added && <MatchOffer key={added.id} result={added} onDone={() => { setAdded(null); load(); }} />}
+      <ExpectedTests patientId={patient.id} results={results ?? undefined} onMatched={() => setAdded(null)} />
       {results && shown.length === 0 && !adding && (
         <p className="muted">{tab === "lab" ? "No blood results yet." : "No radiology reports yet."}</p>
       )}
@@ -241,7 +245,7 @@ function Trend({ code, results, onClose }: { code: string; results: Result[]; on
 type Row = { code: string; name: string; unit: string; value: string; low: string; high: string };
 
 function ResultForm({ kind, cat, patient, onDone }: {
-  kind: "lab" | "radiology"; cat: ResultsCatalogue; patient: Patient; onDone: (saved: boolean) => void;
+  kind: "lab" | "radiology"; cat: ResultsCatalogue; patient: Patient; onDone: (saved: Result | null) => void;
 }) {
   const [f, setF] = useState<Record<string, string>>({ taken_on: today(), laterality: "Not applicable", finding: "normal" });
   const [rows, setRows] = useState<Row[]>([]);
@@ -269,10 +273,9 @@ function ResultForm({ kind, cat, patient, onDone }: {
       code: r.code, name: r.name, unit: r.unit, value: Number(r.value), low: num(r.low), high: num(r.high),
     }));
     try {
-      await api(`/patients/${patient.id}/results`, { method: "POST", body: JSON.stringify({
+      onDone(await api<Result>(`/patients/${patient.id}/results`, { method: "POST", body: JSON.stringify({
         kind, ...f, values, data_base64: file, finding: kind === "radiology" ? f.finding : null,
-      }) });
-      onDone(true);
+      }) }));
     } catch (err) { setError((err as Error).message); setBusy(false); }
   }
 
@@ -361,7 +364,7 @@ function ResultForm({ kind, cat, patient, onDone }: {
       {error && <p className="error">{error}</p>}
       <p className="row" style={{ gap: "0.5rem" }}>
         <button type="submit" style={{ flex: "0 0 auto" }} disabled={busy}>{busy ? "Saving…" : "Save result"}</button>
-        <button type="button" className="secondary" style={{ flex: "0 0 auto" }} onClick={() => onDone(false)}>Cancel</button>
+        <button type="button" className="secondary" style={{ flex: "0 0 auto" }} onClick={() => onDone(null)}>Cancel</button>
       </p>
     </form>
   );

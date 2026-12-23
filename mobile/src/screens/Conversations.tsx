@@ -15,12 +15,13 @@ export type ConversationDetail = Conversation & { with_a_person: boolean; messag
 type QuickButton = { choice: string; text: string };
 
 /** The screens the button under an automatic reply can open. */
-export type AnswerView = "home" | "book" | "results";
+export type AnswerView = "home" | "book" | "results" | "repeats";
 const ACTIONS: Record<string, { view: AnswerView; title: string }> = {
   book: { view: "book", title: "Book a visit" },
   visits: { view: "home", title: "See my visits" },
   statement: { view: "home", title: "See my account" },
   results: { view: "results", title: "See my results" },
+  repeats: { view: "repeats", title: "Ask for a repeat" },
 };
 const MAX_MESSAGE = 2000;
 export const OFFLINE = "We couldn't load your messages. Check your internet connection and try again.";
@@ -130,8 +131,8 @@ const tooLong = (text: string) => {
 };
 const canSend = (text: string) => !!text.trim() && text.trim().length <= MAX_MESSAGE;
 
-export function Ask({ token, onAsked, onBack }: {
-  token: string; onAsked: (d: ConversationDetail) => void; onBack: () => void;
+export function Ask({ token, onAsked, onBack, aboutId }: {
+  token: string; onAsked: (d: ConversationDetail) => void; onBack: () => void; aboutId?: string;
 }) {
   const [people, setPeople] = useState<Patient[]>([]);
   const [topics, setTopics] = useState<{ topic: string; label: string }[]>([]);
@@ -143,9 +144,9 @@ export function Ask({ token, onAsked, onBack }: {
   const requestId = useRef(newRequestId());
   useEffect(() => {
     Promise.all([api<Patient>("/portal/me", {}, token), api<Patient[]>("/portal/me/family", {}, token)])
-      .then(([me, family]) => { setPeople([me, ...family]); setAbout(me.id); }).catch(() => setError(OFFLINE));
+      .then(([me, family]) => { setPeople([me, ...family]); setAbout(aboutId ?? me.id); }).catch(() => setError(OFFLINE));
     api<{ topic: string; label: string }[]>("/portal/conversations/topics", {}, token).then(setTopics).catch(() => {});
-  }, [token]);
+  }, [token, aboutId]);
 
   async function send(body: string, choice?: string) {
     setBusy(true); setError("");

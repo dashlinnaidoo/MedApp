@@ -155,6 +155,8 @@ export type Invoice = {
   total_cents: number; paid_cents: number; balance_cents: number;
   /** The part of the balance the medical aid has been asked for and hasn't answered yet. */
   awaiting_medical_aid_cents: number;
+  /** Approved, but the practice still has to send the claim. */
+  to_send_medical_aid_cents: number;
   /** "not_checked": all of it is claimed, and what the patient pays isn't known yet. */
   estimate_basis: "checked" | "not_checked" | "private";
   medical_aid_estimate_cents: number; patient_estimate_cents: number; claim_status: string; claim_note: string | null; service_date: string; claim_deadline: string; created_at: string;
@@ -264,7 +266,7 @@ export type Person = { id: string; full_name: string; role: Role };
 export type Activity = { at: string; what: string; who: string };
 /** Something the practice told the patient. */
 export type PortalMessage = { id: string; patient_id: string; patient_name: string; title: string; body: string;
-  data: { type?: string }; created_at: string };
+  data: { type?: string; consultation_id?: string; appointment_id?: string }; created_at: string };
 
 export const CLINICAL: Role[] = ["doctor", "nurse"];
 export const FRONT_DESK: Role[] = ["receptionist", "nurse", "doctor", "practice_manager", "system_admin"];

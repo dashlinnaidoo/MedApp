@@ -1,7 +1,7 @@
 """safer sign-in: counted tries, and two-step sign-in that starts after a first right code
 
-Revision ID: 0013
-Revises: 0010
+Revision ID: 0012
+Revises: 0011
 Create Date: 2026-12-23 00:10:00
 
 """
@@ -11,9 +11,8 @@ from typing import Sequence, Union
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0013"
-# 0011 and 0012 are written on other branches. Point this at "0012" when they are merged.
-down_revision: Union[str, Sequence[str], None] = "0010"
+revision: str = "0012"
+down_revision: Union[str, Sequence[str], None] = "0011"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

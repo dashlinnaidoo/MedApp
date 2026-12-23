@@ -11,7 +11,7 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from . import audit, readiness, results_catalogue, seed_before_visit, seed_visit_flow
+from . import audit, readiness, results_catalogue, seed_before_visit, seed_checkout, seed_visit_flow
 from .billing import draft_from_consultation
 from .config import get_settings
 from .db import Base, SessionLocal, engine, prepare_sqlite
@@ -343,6 +343,7 @@ def run(reset: bool = False) -> None:
     seed_visit_flow.add(db, pid, [dr1, dr2], [pieter, thabo, nomsa], waiting=thabo, arriving=pieter, referred=maria,
                         today=today)
     db.commit()
+    seed_checkout.add(db, dr1, joseph, maria, thabo, today)
     sweep_tasks(db)
     readiness.run(db)
 

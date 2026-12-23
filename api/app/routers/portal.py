@@ -409,10 +409,11 @@ def statement(patient: Me, db: DB):
         Invoice.status == InvoiceStatus.approved).order_by(Invoice.created_at.desc())).all()
     out = [to_out(db, i) for i in rows]
     awaiting = sum(i.awaiting_medical_aid_cents for i in out)
+    to_send = sum(i.to_send_medical_aid_cents for i in out)
     for i in out:
         i.claim_note = None  # for staff: it can say why a scheme refused
-    return StatementOut(invoices=out, balance_cents=sum(i.balance_cents for i in out) - awaiting,
-                        awaiting_medical_aid_cents=awaiting)
+    return StatementOut(invoices=out, balance_cents=sum(i.balance_cents for i in out) - awaiting - to_send,
+                        awaiting_medical_aid_cents=awaiting, to_send_medical_aid_cents=to_send)
 
 
 @router.get("/payments/{payment_id}/receipt", response_model=ReceiptOut)

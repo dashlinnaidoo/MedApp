@@ -193,8 +193,12 @@ def update(cid: str, body: ConsultationUpdate, user: Clinician, db: DB):
     claim_version(db, c, version=read)  # holds the row, so what was read is what is changed
     keep_unsaved(db, c, before, user.id)
     c.version = read + 1
+    # A summary the app wrote follows the changes. One the doctor wrote is only changed by the doctor.
+    own_words = (c.patient_summary or "") != build_patient_summary(c)
     for k, v in changes.items():
         setattr(c, k, v)
+    if c.status == ConsultationStatus.signed and "patient_summary" not in changes and not own_words:
+        c.patient_summary = build_patient_summary(c)
     keep_version(db, c, _snapshot(c), user.id, autosave=body.autosave, reason=body.amendment_reason)
     audit.record(db, practice_id=user.practice_id, actor=user.id,
                  action="amend" if c.status == ConsultationStatus.signed

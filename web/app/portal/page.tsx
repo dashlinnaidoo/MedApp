@@ -9,10 +9,14 @@ import { ComingUp, MyWaitlist, aboutType, useVisitTypes } from "../PortalBooking
 import { JoinWaitlist } from "../WaitingList";
 import { Arrive, ArriveWithCode, MyPlace } from "./Arrive";
 import PortalMessages, { useUnreadMessages } from "./Conversations";
+import VisitCheckout from "./Checkout";
+import Repeats from "./Repeats";
 import {
   API_URL, ApiError, FLAG_TEXT, PRACTICE_ID, TIME_ZONE, api, apiBlob, formatDate, formatTime, formatWhen, rands, rangeText,
   type Appointment, type Invoice, type Patient, type PortalMessage, type PortalResult, type PortalVisit, type Practitioner,
 } from "@/lib/api";
+import type { BookAgain } from "@/lib/afterVisit";
+import type { MyConversationDetail } from "@/lib/messages";
 import { DEPENDANT_CODES, MEDICAL_AID_PLANS, MEDICAL_AID_SCHEMES } from "@/lib/options";
 
 // What patients can pick as the reason for a visit. Reception sees it on the day sheet.
@@ -41,7 +45,12 @@ function dayKey(d: Date) {
 
 export default function Portal() {
   const [token, setTok] = useState<string | null>(null);
-  const [tab, setTab] = useState<"home" | "book" | "messages" | "results" | "documents" | "details">("home");
+  const [tab, setTab] = useState<"home" | "book" | "messages" | "results" | "documents" | "details" | "visit" | "repeats">("home");
+  const [visitId, setVisitId] = useState("");
+  const [prefill, setPrefill] = useState<BookAgain | null>(null);
+  const [asked, setAsked] = useState<MyConversationDetail | null>(null);
+  const openVisit = (id: string) => { setVisitId(id); setTab("visit"); };
+  const book = (b: BookAgain | null) => { setPrefill(b); setTab("book"); };
 
   const unread = useUnreadMessages(token, tab);
 
@@ -56,6 +65,28 @@ export default function Portal() {
   const signOut = useCallback(() => { sessionStorage.removeItem(KEY); setTok(null); }, []);
   const arrived = useCallback(() => setArrivals((n) => n + 1), []);
 
+  /** The follow-up of a visit, or a visit they missed: the form is filled in as far as we know. */
+  const bookAgain = useCallback((query: string) => {
+    api<BookAgain>(`/portal/book-again?${query}`, {}, token).catch(() => null).then((b) => { setPrefill(b); setTab("book"); });
+  }, [token]);
+  // Links in messages: ?visit=, ?followup= and ?rebook=. They wait until the patient has signed in.
+  useEffect(() => {
+    if (!token) return;
+    const q = new URLSearchParams(window.location.search);
+    const id = (k: string) => encodeURIComponent(q.get(k) ?? "");
+    if (q.get("visit")) { setVisitId(q.get("visit")!); setTab("visit"); }
+    else if (q.get("followup")) bookAgain(`visit=${id("followup")}`);
+    else if (q.get("rebook")) bookAgain(`appointment=${id("rebook")}`);
+    else return;
+    window.history.replaceState(null, "", window.location.pathname);
+  }, [token, bookAgain]);
+  function openNotice({ data }: PortalMessage) {
+    if (data.type === "visit_summary" && data.consultation_id) openVisit(data.consultation_id);
+    else if (data.type === "follow_up" && data.consultation_id) bookAgain(`visit=${data.consultation_id}`);
+    else if (data.type === "missed_visit" && data.appointment_id) bookAgain(`appointment=${data.appointment_id}`);
+    else setTab(MESSAGE_OPENS[data.type ?? ""].tab);
+  }
+
   if (!token) return (<div className={arriving ? "arriving" : undefined}>
     {arriving && <ArriveWithCode />}
     <SignIn onToken={(t) => { sessionStorage.setItem(KEY, t); setTok(t); }} />
@@ -68,14 +99,17 @@ export default function Portal() {
         <a href="#" onClick={(e) => { e.preventDefault(); signOut(); }}>Sign out</a>
       </div>
       <div className="chips" role="tablist" style={{ marginBottom: "1.25rem" }}>
-        {([["home", "My visits"], ["book", "Book a visit"], ["messages", "Messages"], ["results", "My results"], ["documents", "My documents"], ["details", "My details"]] as const).map(([k, t]) => (
-          <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{t}{k === "messages" && unread > 0 && ` (${unread} new)`}</button>
+        {([["home", "My visits"], ["book", "Book a visit"], ["messages", "Messages"], ["results", "My results"], ["repeats", "Repeat prescriptions"], ["documents", "My documents"], ["details", "My details"]] as const).map(([k, t]) => (
+          <button key={k} role="tab" aria-pressed={tab === k} onClick={() => { setPrefill(null); setAsked(null); setTab(k); }}>{t}{k === "messages" && unread > 0 && ` (${unread} new)`}</button>
         ))}
       </div>
       {arriving && <Arrive code={arriving} token={token} onExpired={signOut} onChanged={arrived} onDone={() => setArriving("")} />}
-      {tab === "home" && <Home key={arrivals} token={token} onExpired={signOut} onBook={() => setTab("book")} />}
-      {tab === "book" && <Book token={token} onBooked={() => setTab("home")} />}
-      {tab === "messages" && <PortalMessages token={token} onOpen={setTab} notices={<Messages token={token} onOpen={setTab} />} />}
+      {tab === "home" && <Home key={arrivals} token={token} onExpired={signOut} onBook={() => book(null)} onOpenVisit={openVisit} />}
+      {tab === "visit" && <VisitCheckout key={visitId} id={visitId} token={token} onBack={() => setTab("home")} onBook={book}
+        onRepeats={() => setTab("repeats")} onAsked={(c) => { setAsked(c); setTab("messages"); }} />}
+      {tab === "repeats" && <Repeats token={token} onOpenVisit={openVisit} onBook={() => book(null)} />}
+      {tab === "book" && <Book token={token} start={prefill} onBooked={() => setTab("home")} />}
+      {tab === "messages" && <PortalMessages token={token} start={asked} onOpen={setTab} notices={<Messages token={token} onOpen={openNotice} />} />}
       {tab === "results" && <MyResults token={token} />}
       {tab === "documents" && <MyDocuments token={token} />}
       {tab === "details" && <Details token={token} />}
@@ -84,15 +118,19 @@ export default function Portal() {
 }
 
 /** Where tapping a message takes you, by what it is about. */
-const MESSAGE_OPENS: Record<string, { tab: "home" | "results"; text: string }> = {
+const MESSAGE_OPENS: Record<string, { tab: "home" | "results" | "repeats" | "book"; text: string }> = {
   results: { tab: "results", text: "See my results" },
-  visit_summary: { tab: "home", text: "See my visit summary" },
+  visit_summary: { tab: "home", text: "See my visit" },
+  follow_up: { tab: "book", text: "Book the follow-up" },
+  missed_visit: { tab: "book", text: "Choose another time" },
+  account: { tab: "home", text: "See my account" },
+  repeat: { tab: "repeats", text: "See my repeat prescriptions" },
   appointment: { tab: "home", text: "See my visits" },
   prepare: { tab: "home", text: "Get ready here" },
   waitlist: { tab: "home", text: "See the open time" },
 };
 
-function Messages({ token, onOpen }: { token: string; onOpen: (tab: "home" | "results") => void }) {
+function Messages({ token, onOpen }: { token: string; onOpen: (m: PortalMessage) => void }) {
   const [messages, setMessages] = useState<PortalMessage[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -113,7 +151,7 @@ function Messages({ token, onOpen }: { token: string; onOpen: (tab: "home" | "re
             <p style={{ margin: 0 }}><strong>{m.title}</strong>{many && ` · ${m.patient_name}`}</p>
             <p className="muted" style={{ margin: 0 }}>{formatWhen(m.created_at)}</p>
             <p style={{ margin: "0.4rem 0", overflowWrap: "anywhere" }}><WithLinks text={m.body} /></p>
-            {opens && <button className="small secondary" onClick={() => onOpen(opens.tab)}>{opens.text}</button>}
+            {opens && <button className="small secondary" onClick={() => onOpen(m)}>{opens.text}</button>}
           </div>
         );
       })}
@@ -124,7 +162,7 @@ function Messages({ token, onOpen }: { token: string; onOpen: (tab: "home" | "re
 /** Links in messages, shown as words instead of a long address. */
 function WithLinks({ text }: { text: string }) {
   return <>{text.split(/(https?:\/\/\S+)/).map((part, i) => (
-    i % 2 ? <a key={i} href={part}>{part.includes("/prepare/") ? "get ready here" : "calendar link"}</a> : part))}</>;
+    i % 2 ? <a key={i} href={part}>{part.includes("/prepare/") ? "get ready here" : part.includes("/portal?") ? "open the booking page" : "calendar link"}</a> : part))}</>;
 }
 
 function SignIn({ onToken }: { onToken: (t: string) => void }) {
@@ -199,10 +237,10 @@ function SignIn({ onToken }: { onToken: (t: string) => void }) {
   );
 }
 
-function Home({ token, onExpired, onBook }: { token: string; onExpired: () => void; onBook: () => void }) {
+function Home({ token, onExpired, onBook, onOpenVisit }: { token: string; onExpired: () => void; onBook: () => void; onOpenVisit: (id: string) => void }) {
   const [appts, setAppts] = useState<Appointment[]>([]);
   const [visits, setVisits] = useState<PortalVisit[]>([]);
-  const [statement, setStatement] = useState<{ invoices: Invoice[]; balance_cents: number; awaiting_medical_aid_cents: number } | null>(null);
+  const [statement, setStatement] = useState<{ invoices: Invoice[]; balance_cents: number; awaiting_medical_aid_cents: number; to_send_medical_aid_cents: number } | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -285,6 +323,9 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
           <p>{rands(statement!.awaiting_medical_aid_cents)} has been sent to your medical aid. You only pay what
             they don&apos;t cover.</p>
         )}
+        {(statement?.to_send_medical_aid_cents ?? 0) > 0 && (
+          <p>{rands(statement!.to_send_medical_aid_cents)} is to be sent to your medical aid. You don&apos;t have to pay this part now.</p>
+        )}
         {statement && statement.invoices.length > 0 && (
           <table><thead><tr><th>Invoice</th><th>Date</th><th>Total</th><th>Still to pay</th></tr></thead><tbody>
             {statement.invoices.map((i) => (
@@ -292,7 +333,8 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
                 {i.payments.map((p) => <div key={p.id}><a href={`/receipt/${p.id}?mine`}>{p.method === "credit_note" ? "Credit note" : "Receipt"} {rands(p.amount_cents)}</a></div>)}</td>
                 <td>{formatDate(i.created_at)}</td>
                 <td>{rands(i.total_cents)}</td><td>{i.awaiting_medical_aid_cents > 0 && <div className="muted">With medical aid</div>}
-                  {rands(i.balance_cents - i.awaiting_medical_aid_cents)}</td></tr>
+                  {i.to_send_medical_aid_cents > 0 && <div className="muted">To be sent to medical aid</div>}
+                  {rands(i.balance_cents - i.awaiting_medical_aid_cents - i.to_send_medical_aid_cents)}</td></tr>
             ))}
           </tbody></table>
         )}
@@ -303,7 +345,8 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
           {visits.slice(0, 5).map((v) => (
             <div key={v.id} className="rx">
               <p style={{ margin: 0 }}><strong>{formatDate(v.seen_on)}</strong> · {v.patient_name} · {v.doctor_name}</p>
-              <p style={{ whiteSpace: "pre-wrap", margin: "0.4rem 0 0" }}>{v.summary}</p>
+              <p style={{ whiteSpace: "pre-wrap", margin: "0.4rem 0" }}>{v.summary}</p>
+              <button className="small secondary" aria-label={`Open the visit of ${formatDate(v.seen_on)}`} onClick={() => onOpenVisit(v.id)}>Documents and what to pay</button>
             </div>
           ))}
         </section>
@@ -324,18 +367,21 @@ function Home({ token, onExpired, onBook }: { token: string; onExpired: () => vo
   );
 }
 
-function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
+function Book({ token, onBooked, start = null }: { token: string; onBooked: () => void; start?: BookAgain | null }) {
   const [me, setMe] = useState<Patient | null>(null);
   const [family, setFamily] = useState<Patient[]>([]);
   const [forId, setForId] = useState("");
   const [doctors, setDoctors] = useState<Practitioner[]>([]);
   const [doctorId, setDoctorId] = useState("");
-  const days = Array.from({ length: 21 }, (_, i) => dayKey(new Date(Date.now() + i * 86400000)));
-  const [day, setDay] = useState(days[1]);
+  // Three weeks from today, or around the day the doctor asked for.
+  const wanted = start?.day && start.day > dayKey(new Date()) ? start.day : null;
+  const skip = wanted ? Math.max(0, Math.round((Date.parse(wanted) - Date.parse(dayKey(new Date()))) / 86400000) - 7) : 0;
+  const days = Array.from({ length: 21 }, (_, i) => dayKey(new Date(Date.now() + (skip + i) * 86400000)));
+  const [day, setDay] = useState(wanted ?? days[1]);
   const [slots, setSlots] = useState<string[] | null>(null);
   const [closed, setClosed] = useState("");
   const types = useVisitTypes(token, PATIENT_VISIT_TYPES);
-  const [chosen, setVisitType] = useState("");
+  const [chosen, setVisitType] = useState(start?.visit_type ?? "");
   const type = types.find((t) => t.name === chosen) ?? types[0];
   const visitType = type.name;
   const [tries, setTries] = useState(0);
@@ -344,10 +390,12 @@ function Book({ token, onBooked }: { token: string; onBooked: () => void }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api<Patient>("/portal/me", {}, token).then((p) => { setMe(p); setForId(p.id); });
+    api<Patient>("/portal/me", {}, token).then((p) => { setMe(p); setForId(start?.patient_id ?? p.id); });
     api<Patient[]>("/portal/me/family", {}, token).then(setFamily);
-    api<Practitioner[]>("/portal/practitioners", {}, token).then((d) => { setDoctors(d); if (d[0]) setDoctorId(d[0].id); });
-  }, [token]);
+    api<Practitioner[]>("/portal/practitioners", {}, token).then((d) => {
+      setDoctors(d); setDoctorId((d.find((x) => x.id === start?.practitioner_id) ?? d[0])?.id ?? "");
+    });
+  }, [token, start]);
 
   useEffect(() => {
     if (!doctorId) return;
