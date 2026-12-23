@@ -339,6 +339,10 @@ class HolidayWorkIn(BaseModel):
     works_public_holidays: bool
 
 
+class PracticeNameOut(BaseModel):
+    name: str
+
+
 class ClosedOut(BaseModel):
     """Why nobody can book this doctor on a day, or null when it's a normal day."""
 

@@ -33,6 +33,7 @@ from .billing import (
     add_months,
     aid_paid_cents,
     awaiting_medical_aid,
+    estimate_medical_aid,
     paid_cents,
     service_date,
     total_cents,
@@ -822,6 +823,9 @@ def mark_sent(
     problems = check(db, claim)
     if blocking := [p.message for p in problems if p.blocking]:
         raise HTTPException(422, " ".join(blocking))
+    if _patient_pays(db, inv):
+        raise HTTPException(409, "The doctor marked this visit as patient pays, so it can't be claimed. "
+                                 "If that is wrong, ask the doctor to change who the bill goes to.")
     if problems and not confirm_warnings:
         raise HTTPException(422, "Look at this first, then confirm: " + " ".join(p.message for p in problems))
     if inv.status == InvoiceStatus.draft:
@@ -928,6 +932,40 @@ def billed_to_patient(db: Session, inv: Invoice, user: StaffUser) -> None:
     claim = claim_for(db, inv)
     if claim is not None and claim.status in UNSENT:
         close(db, claim, inv, user.id, "The patient was billed instead")
+
+
+def _patient_pays(db: Session, inv: Invoice) -> bool:
+    c = db.get(Consultation, inv.consultation_id) if inv.consultation_id else None
+    return c is not None and c.bill_to == "private" and not inv.medical_aid_estimate_cents
+
+
+def follow_amount(db: Session, inv: Invoice, user: StaffUser) -> None:
+    """The part to claim changed. A claim nobody sent is closed when there is
+    nothing to claim any more, and opens again when there is."""
+    claim = claim_for(db, inv)
+    if claim is None:
+        return
+    db.refresh(claim)
+    if claim.status in UNSENT and not inv.medical_aid_estimate_cents:
+        close(db, claim, inv, user.id, "The patient pays for this visit")
+    elif claim.status == "closed" and claim.attempt == 0 and inv.medical_aid_estimate_cents:
+        if inv.status != InvoiceStatus.void:
+            claim.status = "ready"
+            _details(db, claim, inv)
+            _mirror(claim, inv)
+            _event(db, claim, "reopened", user.id, note="There is an amount to claim again")
+            refresh(db, claim, inv)
+
+
+def bill_to_changed(db: Session, inv: Invoice, bill_to: str | None, user: StaffUser) -> None:
+    """The doctor changed who pays after signing. A claim that was sent stays as it is."""
+    _lock(db, inv)
+    if inv.status == InvoiceStatus.void or inv.claim_status != "not_submitted":
+        return
+    if inv.status == InvoiceStatus.approved:
+        inv.medical_aid_estimate_cents = estimate_medical_aid(db, inv, bill_to)
+    if bill_to == "private" or inv.medical_aid_estimate_cents:
+        follow_amount(db, inv, user)
 
 
 def settle(db: Session, claim: Claim, user: StaffUser, *, outcome: str, note: str | None = None) -> Claim:

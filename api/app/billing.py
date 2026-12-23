@@ -4,7 +4,7 @@ import calendar
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from .claim_schemas import ReceiptOut
@@ -29,6 +29,10 @@ WITH_MEDICAL_AID = ("submitted", "pending", "accepted", "rejected", "partially_p
 def next_invoice_number(db: Session, practice_id: str) -> str:
     # One after the highest number used, not a count: a draft is deleted when a
     # visit turns out to be no charge, and a count would then repeat a number.
+    # Two visits signed at the same moment wait for each other here.
+    db.flush()
+    db.execute(update(Practice).where(Practice.id == practice_id).values(name=Practice.name)
+               .execution_options(synchronize_session=False))
     prefix = f"INV-{datetime.now(timezone.utc):%Y}-"
     last = db.scalar(select(func.max(Invoice.number)).where(Invoice.practice_id == practice_id,
                                                             Invoice.number.like(prefix + "%")))

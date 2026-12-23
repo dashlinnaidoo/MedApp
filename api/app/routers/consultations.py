@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit, icd10
+from .. import audit, claims, icd10
 from ..billing import account_holder, draft_from_consultation
 from ..consultation_save import (
     check_base,
@@ -189,7 +189,7 @@ def update(cid: str, body: ConsultationUpdate, user: Clinician, db: DB):
         changes["prescriptions"] = tidy_prescriptions(changes["prescriptions"] or [])
     if changes.get("sick_note_from"):
         changes["sick_note_from"] = body.sick_note_from
-    before, read, asked = _snapshot(c), c.version, (c.follow_up or "").strip()
+    before, read, asked, paid_by = _snapshot(c), c.version, (c.follow_up or "").strip(), c.bill_to
     claim_version(db, c, version=read)  # holds the row, so what was read is what is changed
     keep_unsaved(db, c, before, user.id)
     c.version = read + 1
@@ -205,7 +205,9 @@ def update(cid: str, body: ConsultationUpdate, user: Clinician, db: DB):
                  else "autosave" if body.autosave else "update",
                  entity="consultation", entity_id=c.id, detail={"fields": sorted(changes)})
     if c.status == ConsultationStatus.signed:
-        draft_from_consultation(db, c, keep_lines="procedures" not in changes)
+        inv = draft_from_consultation(db, c, keep_lines="procedures" not in changes)
+        if inv is not None and c.bill_to != paid_by:
+            claims.bill_to_changed(db, inv, c.bill_to, user)
         if (c.follow_up or "").strip() != asked:
             set_follow_up(db, c, user.id)
     db.commit()

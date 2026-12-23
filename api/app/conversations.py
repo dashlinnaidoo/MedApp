@@ -497,6 +497,28 @@ def _move(conv: Conversation, topic: str, db: Session) -> None:
         conv.assigned_to_id = None
 
 
+def _phone_now(db: Session, conv: Conversation, about: Patient, now: datetime) -> None:
+    reader = db.get(Patient, about.guardian_patient_id) if about.guardian_patient_id else about
+    open_task(
+        db,
+        conv.practice_id,
+        "emergency_message",
+        f"Phone {full_name(about)} now: possible emergency",
+        role=_role(db, conv.practice_id, "receptionist", "practice_manager", "doctor"),
+        dedupe_key=_urgent_key(conv),
+        priority="urgent",
+        due_at=now + EMERGENCY_WITHIN,
+        detail=(
+            f"They sent a message that may be about an emergency. Phone {full_name(reader)} on "
+            f"{reader.mobile_number or 'the number on file'}, and make sure a nurse or doctor knows. "
+            "The message itself is only shown to the nurses and doctors."
+        ),
+        patient_id=conv.patient_id,
+        related=("conversation", conv.id),
+        link=f"/patients/{conv.patient_id}",
+    )
+
+
 def _wait_for_staff(db: Session, conv: Conversation, *, urgent: bool = False) -> None:
     """There is one open task while the patient waits. A second message doesn't
     move the deadline; an emergency goes to every nurse, and to reception."""
@@ -506,9 +528,12 @@ def _wait_for_staff(db: Session, conv: Conversation, *, urgent: bool = False) ->
     now = datetime.now(timezone.utc)
     task = _open_task(db, conv)
     raised = urgent and (task is None or task.priority != "urgent")
+    about = db.get(Patient, conv.patient_id)
+    if urgent:
+        # Also when the nurse still has the first one: reception may have finished phoning.
+        _phone_now(db, conv, about, now)
     if task is not None and task.kind == kind and not raised:
         return
-    about = db.get(Patient, conv.patient_id)
     priority, due = "urgent" if urgent else "normal", None
     if task is not None:
         if not urgent:
@@ -533,26 +558,6 @@ def _wait_for_staff(db: Session, conv: Conversation, *, urgent: bool = False) ->
         related=("conversation", conv.id),
         link=f"/messages?id={conv.id}",
     )
-    if urgent:
-        reader = db.get(Patient, about.guardian_patient_id) if about.guardian_patient_id else about
-        open_task(
-            db,
-            conv.practice_id,
-            "emergency_message",
-            f"Phone {full_name(about)} now: possible emergency",
-            role=_role(db, conv.practice_id, "receptionist", "practice_manager", "doctor"),
-            dedupe_key=_urgent_key(conv),
-            priority="urgent",
-            due_at=now + EMERGENCY_WITHIN,
-            detail=(
-                f"They sent a message that may be about an emergency. Phone {full_name(reader)} on "
-                f"{reader.mobile_number or 'the number on file'}, and make sure a nurse or doctor knows. "
-                "The message itself is only shown to the nurses and doctors."
-            ),
-            patient_id=conv.patient_id,
-            related=("conversation", conv.id),
-            link=f"/patients/{conv.patient_id}",
-        )
 
 
 def _nobody_waits(db: Session, conv: Conversation, outcome: str, actor: str) -> None:

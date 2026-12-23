@@ -54,6 +54,11 @@ export default function Portal() {
 
   const unread = useUnreadMessages(token, tab);
 
+  const [practice, setPractice] = useState("Your practice");
+  useEffect(() => {
+    if (token) api<{ name: string }>("/portal/practice", {}, token).then((p) => setPractice(p.name)).catch(() => {});
+  }, [token]);
+
   // The code on the poster at reception. It stays while the patient signs in, and is used once.
   const [arriving, setArriving] = useState("");
   const [arrivals, setArrivals] = useState(0);
@@ -95,7 +100,7 @@ export default function Portal() {
   return (
     <main style={{ maxWidth: 720 }}>
       <div className="page-head">
-        <h1>Jacaranda Family Practice</h1>
+        <h1>{practice}</h1>
         <a href="#" onClick={(e) => { e.preventDefault(); signOut(); }}>Sign out</a>
       </div>
       <div className="chips" role="tablist" style={{ marginBottom: "1.25rem" }}>

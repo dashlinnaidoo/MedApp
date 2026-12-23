@@ -182,8 +182,12 @@ class StaffSignIn:
 def ask_for_code(db: Session, what: str, mobile: str, request: Request) -> None:
     """Every code asked for counts, whether or not the number is a patient's."""
     number = key(f"{what}-code", mobile)
-    check(db, Limit(number, 3, QUARTER), Limit(number, 10, DAY),
-          Limit(key("code-address", address(request)), 60, QUARTER), message=CODES)
+    place = address(request)
+    # Ten a day from one place, so that a stranger can't use up the owner's codes.
+    # Forty from everywhere, so that nobody's phone is flooded.
+    check(db, Limit(number, 3, QUARTER), Limit(number, 40, DAY),
+          Limit(key(f"{what}-code-from", mobile, place), 10, DAY),
+          Limit(key("code-address", place), 60, QUARTER), message=CODES)
 
 
 class CodeTry:

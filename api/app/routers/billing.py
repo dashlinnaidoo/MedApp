@@ -129,6 +129,7 @@ def edit_invoice(invoice_id: str, body: InvoiceUpdate, user: Cashier, db: DB):
     """Billing edits a draft freely. Reception adds the price list items for what
     the doctor wrote under "Procedures done", at the price on the list."""
     inv = _inv(db, user.practice_id, invoice_id)
+    claims.lock_for_payment(db, inv)
     if inv.status != InvoiceStatus.draft:
         raise HTTPException(409, "Only draft invoices can be edited. Void and re-issue instead.")
     if user.role == Role.receptionist:
@@ -143,6 +144,7 @@ def edit_invoice(invoice_id: str, body: InvoiceUpdate, user: Cashier, db: DB):
         inv.lines.extend(InvoiceLine(**line.model_dump()) for line in body.lines)
     if body.medical_aid_estimate_cents is not None:
         inv.medical_aid_estimate_cents = body.medical_aid_estimate_cents
+        claims.follow_amount(db, inv, user)
     elif body.lines is not None:
         c = db.get(Consultation, inv.consultation_id) if inv.consultation_id else None
         inv.medical_aid_estimate_cents = estimate_medical_aid(db, inv, c.bill_to if c else "private")
@@ -155,6 +157,7 @@ def edit_invoice(invoice_id: str, body: InvoiceUpdate, user: Cashier, db: DB):
 @router.post("/invoices/{invoice_id}/approve", response_model=InvoiceOut)
 def approve(invoice_id: str, user: Approver, db: DB):
     inv = _inv(db, user.practice_id, invoice_id)
+    claims.lock_for_payment(db, inv)
     if inv.status != InvoiceStatus.draft:
         raise HTTPException(409, "Invoice is not a draft")
     if not inv.lines:

@@ -5,6 +5,7 @@ makes a new signed prescription, dated that day, by the doctor who approved it.
 The new one says "Repeats: 0", so a pharmacy can't use the same repeats twice.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -156,6 +157,30 @@ def left(db: Session, req: RepeatRequest) -> int:
     return _left(db, db.get(Consultation, req.consultation_id), req.prescription["medicine"])
 
 
+# Medicines that belong to an allergy group, kept in step with web/lib/allergies.ts.
+ALLERGY_GROUPS = (
+    (r"penicillin", r"penicillin|amoxicillin|ampicillin|augmentin|amoxiclav|cloxacillin|flucloxacillin"),
+    (r"sulpha|sulfa", r"sulfa|sulpha|co-trimoxazole|bactrim|septran|cotrimoxazole"),
+    (
+        r"nsaid|ibuprofen",
+        r"ibuprofen|diclofenac|naproxen|mefenamic|indomethacin|ketoprofen|celecoxib|meloxicam",
+    ),
+    (r"aspirin", r"aspirin|disprin|ecotrin"),
+    (r"codeine", r"codeine|myprodol|mybulen|betapyn|syndol"),
+)
+
+
+def allergy_clash(medicine: str, allergies: list[str]) -> str | None:
+    """The recorded allergy that this medicine clashes with."""
+    for a in allergies:
+        if not a.strip():
+            continue
+        group = next((m for name, m in ALLERGY_GROUPS if re.search(name, a, re.I)), None)
+        if (group and re.search(group, medicine, re.I)) or a.strip().lower() in medicine.lower():
+            return a
+    return None
+
+
 def warnings(db: Session, req: RepeatRequest) -> list[str]:
     c = db.get(Consultation, req.consultation_id)
     day = f"{local_day(c.signed_at):%d %b %Y}".lstrip("0")
@@ -165,6 +190,9 @@ def warnings(db: Session, req: RepeatRequest) -> list[str]:
         out = [f"No repeats are left on the prescription of {day}."]
     else:
         out = []
+    clash = allergy_clash(req.prescription["medicine"], db.get(Patient, req.patient_id).allergies or [])
+    if clash:
+        out.insert(0, f"The patient is allergic to {clash}.")
     if datetime.now(timezone.utc) - c.signed_at > VALID:
         out.append(f"The prescription of {day} is more than six months old.")
     return out

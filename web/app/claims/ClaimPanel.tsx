@@ -10,7 +10,7 @@ import { CLAIM_WORDS, SENT_VIA, cents, practiceDay, type Claim, type ClaimDetail
 const EVENT_WORDS: Record<string, string> = {
   imported: "Added from the invoice", sent: "Marked as sent", pending: "The scheme is busy with it", accepted: "Accepted", rejected: "Rejected",
   part_paid: "Paid short", paid: "Paid", disputed: "Asked the scheme again", patient_owes: "Rest billed to the patient", write_off: "Rest written off",
-  closed: "Closed", owner: "Given to", follow_up: "Follow-up date changed", codes_corrected: "Diagnosis code updated",
+  closed: "Closed", reopened: "Opened again", owner: "Given to", follow_up: "Follow-up date changed", codes_corrected: "Diagnosis code updated",
 };
 const WAITING = ["submitted", "pending", "accepted"];
 

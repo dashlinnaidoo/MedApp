@@ -189,6 +189,7 @@ EMERGENCY_WORDS = (
     *("haemorrhag*", "hemorrhag*", "anaphyla*", "choking", "collapsed", "electrocut*", "drowned", "drowning"),
     *("stabbed", "gunshot", "gasping", "paralysed", "paralyzed", "meningitis", "miscarr*", "raped", "rape"),
     *("dying", "hartaanval", "noodgeval", "10177", "911"),
+    *("borspyn*", "stuip*", "selfmoord*", "ambulans*", "vergiftig*", "oordosis"),
 )
 EMERGENCY_PHRASES = (
     r"(?:heart|asthma|epilep\w*) (?:attack|stopped)",
@@ -230,7 +231,16 @@ EMERGENCY_PHRASES = (
     r"in labou?r|labou?r pains?|waters? (?:has |have |just )?(?:broke\w*|burst)",
     r"baby (?:\w+ ){0,2}(?:not|stopped) (?:moving|kicking)",
     r"emergency(?! contact)",
-    r"kan nie asem\w*",
+    rf"{PERSON} (?:is|looks|has gone) (?:\w+ )?blue",
+    # Afrikaans
+    r"(?:kan|kry|haal) nie (?:\w+ )?asem\w*|sukkel (?:\w+ ){0,3}asem\w*",
+    r"(?:hou|wil) nie op (?:\w+ )?bloei\w*",
+    r"(?:baba|kind|hy|sy|pa|ma|oupa|ouma|man|vrou|lippe) (?:\w+ ){0,2}(?:blou|flou)",
+    r"flou (?:geval|geword)|val flou",
+    r"(?:wil|wens) (?:\w+ ){0,3}nie (?:meer )?(?:lewe|leef|hier wees)",
+    r"(?:myself|homself|haarself) (?:\w+ )?(?:doodmaak|dood maak|seermaak|seer maak|sny)|wil (?:ek )?doodgaan",
+    r"(?:gif|bleikmiddel|paraffien|te veel pille) (?:\w+ )?(?:gedrink|gesluk|gevat)|(?:drink|sluk) gif",
+    r"(?:gesig|arm|been|kant) (?:\w+ ){0,2}lam",
 )
 BREATHING = ("breath*", "breathe", "breathing", "breth*")
 BREATHING_BADLY = (
@@ -276,6 +286,8 @@ def _emergency(t: Text) -> bool:
         t.has(*EMERGENCY_WORDS)
         or t.says(*EMERGENCY_PHRASES)
         or t.near(("chest", "heart"), HURTS)
+        or t.near(("bors", "hart"), ("pyn*", "seer", "druk", "styf", "brand", "knyp*", "swaar"), within=6)
+        or t.near(("bloei*",), ("baie", "erg", "swaar", "aanhoudend", "swanger", "heeltyd"), within=6)
         or t.near(BREATHING, BREATHING_BADLY, within=6)
         or t.near(("bleeding", "bleed", "bleeds", "nosebleed"), BLEEDING_BADLY)
         or t.near(("blood",), ("stop", "stopping", "nonstop"), within=4)

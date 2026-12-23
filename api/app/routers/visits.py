@@ -78,6 +78,7 @@ def _draft_or_approved(db: Session, user: StaffUser, invoice_id: str) -> Invoice
     inv = db.get(Invoice, invoice_id)
     if inv is None or inv.practice_id != user.practice_id:
         raise HTTPException(404, "Invoice not found")
+    claims.lock_for_payment(db, inv)
     if inv.status == InvoiceStatus.void:
         raise HTTPException(409, "This invoice was voided")
     if not inv.lines:

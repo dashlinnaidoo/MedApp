@@ -47,7 +47,10 @@ def _booked_already(db: Session, c: Consultation) -> bool:
 def set_follow_up(db: Session, c: Consultation, actor: str) -> None:
     """The visit was signed, or its follow-up changed afterwards. The caller commits."""
     text = (c.follow_up or "").strip()
-    c.follow_up_due = due_date(text, local_day(c.signed_at or datetime.now(timezone.utc)))
+    due = due_date(text, local_day(c.signed_at or datetime.now(timezone.utc)))
+    if due != c.follow_up_due:
+        c.follow_up_invited_at = None  # the patient was asked to book for the old date
+    c.follow_up_due = due
     # A changed follow-up is a new piece of work, also when the old one was already booked.
     close_tasks(db, c.practice_id, _key(c), outcome="The doctor changed the follow-up", actor=actor)
     if text.lower().rstrip(".") in NOTHING_TO_BOOK or _booked_already(db, c):

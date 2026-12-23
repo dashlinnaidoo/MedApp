@@ -65,6 +65,7 @@ from ..schemas import (
     PortalMessageOut,
     PortalResultOut,
     PortalVisitOut,
+    PracticeNameOut,
     PractitionerOut,
     SelfCheckInOut,
     StatementOut,
@@ -326,6 +327,11 @@ def self_check_in(appointment_id: str, patient: Me, db: DB):
     q = waiting_queue(db, appt.practice_id)
     return SelfCheckInOut(appointment=appt, queue_position=place_in_line(db, q, appt),
                           estimated_wait_minutes=estimate_wait(db, q, appt))
+
+
+@router.get("/practice", response_model=PracticeNameOut)
+def my_practice(patient: Me, db: DB):
+    return db.get(Practice, patient.practice_id)
 
 
 @router.get("/visits", response_model=list[PortalVisitOut])
