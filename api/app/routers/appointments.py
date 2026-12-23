@@ -30,6 +30,7 @@ from ..scheduling import (
     slot_length,
 )
 from ..schemas import ActivityOut, AppointmentIn, AppointmentOut, CallIn, QueueEntry, StatusIn
+from ..schemas_visit import StaffAppointmentOut
 from ..security import CLINICAL, FRONT_DESK, require_roles
 from ..services import (
     WAITING,
@@ -43,6 +44,7 @@ from ..services import (
     waiting_queue,
 )
 from ..tasks import close_for_visit
+from ..visit_flow import ARRIVING, check_in, stamp
 from .patients import get_patient
 
 router = APIRouter(prefix="/appointments", tags=["appointments"])
@@ -86,8 +88,7 @@ def create_appointment(db: Session, practice_id: str, patient: Patient, *,
     appt = Appointment(practice_id=practice_id, patient_id=patient.id,
                        reference=new_reference(), **fields)
     if appt.source == BookingSource.walk_in:
-        appt.status = AppointmentStatus.checked_in
-        appt.checked_in_at = datetime.now(timezone.utc)
+        stamp(appt, AppointmentStatus.checked_in)
     db.add(appt)
     db.flush()
     if appt.source != BookingSource.walk_in:
@@ -145,7 +146,7 @@ def book(body: AppointmentIn, user: Staff, db: DB):
     return appt
 
 
-@router.get("", response_model=list[AppointmentOut])
+@router.get("", response_model=list[StaffAppointmentOut])
 def list_for_day(user: Staff, db: DB, day: Annotated[datetime | None, Query()] = None):
     start, end = day_bounds(day or datetime.now(timezone.utc))
     stmt = (
@@ -192,9 +193,10 @@ def set_status(appointment_id: str, body: StatusIn, user: Staff, db: DB):
             body.status = AppointmentStatus.ready_for_doctor
     if body.status == AppointmentStatus.with_doctor and old != AppointmentStatus.with_doctor:
         ensure_doctor_free(db, appt.practitioner_id, appt)
-    appt.status = body.status
-    if body.status == AppointmentStatus.checked_in and appt.checked_in_at is None:
-        appt.checked_in_at = datetime.now(timezone.utc)
+    if body.status == AppointmentStatus.checked_in and old in ARRIVING:
+        check_in(db, appt)
+    elif body.status != old:
+        stamp(appt, body.status)
     if (body.status == AppointmentStatus.cancelled and old != body.status and body.reason != "Rescheduled"
             and appt.starts_at > datetime.now(timezone.utc)):
         # Moving a booking already sends the new time, so only a real cancellation does this.
@@ -257,7 +259,7 @@ def call_patient(appointment_id: str, body: CallIn, user: Clinician, db: DB):
     if to == "doctor":
         ensure_doctor_free(db, user.id, appt)
     room = (body.room or "").strip()[:50] or ("the consulting room" if to == "doctor" else "the nurse's room")
-    appt.status = AppointmentStatus.with_doctor if to == "doctor" else AppointmentStatus.with_nurse
+    stamp(appt, AppointmentStatus.with_doctor if to == "doctor" else AppointmentStatus.with_nurse)
     appt.called_at = datetime.now(timezone.utc)
     appt.called_to, appt.called_by_name, appt.called_room = to, user.full_name, room
     if to == "doctor":
@@ -284,7 +286,7 @@ def vitals_done(appointment_id: str, user: Clinician, db: DB):
     c = db.scalar(select(Consultation).where(Consultation.appointment_id == appt.id))
     if c is None or not c.vitals:
         raise HTTPException(422, "Save the vitals first")
-    appt.status = AppointmentStatus.ready_for_doctor
+    stamp(appt, AppointmentStatus.ready_for_doctor)
     notify_patient(db, appt.patient, "Thank you",
                    "Please take a seat in the waiting room. The doctor will call you next.",
                    {"type": "ready_for_doctor", "appointment_id": appt.id})

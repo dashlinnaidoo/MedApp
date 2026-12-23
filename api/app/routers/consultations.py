@@ -24,6 +24,7 @@ from ..realtime import hub
 from ..schemas import ConsultationOut, ConsultationStart, ConsultationUpdate, VersionOut
 from ..security import CLINICAL, require_roles
 from ..services import ensure_doctor_free
+from ..visit_flow import stamp
 from .patients import get_patient
 
 router = APIRouter(tags=["consultations"])
@@ -96,10 +97,10 @@ def _advance(db: Session, appt: Appointment, user: StaffUser) -> None:
     if user.role == Role.doctor and appt.status in (*before, AppointmentStatus.with_nurse,
                                                     AppointmentStatus.ready_for_doctor):
         ensure_doctor_free(db, user.id, appt)
-        appt.status = AppointmentStatus.with_doctor
+        stamp(appt, AppointmentStatus.with_doctor)
         appt.practitioner_id = user.id
     elif user.role != Role.doctor and appt.status in before:
-        appt.status = AppointmentStatus.with_nurse
+        stamp(appt, AppointmentStatus.with_nurse)
 
 
 @router.post("/consultations", response_model=ConsultationOut, status_code=201)
@@ -219,7 +220,7 @@ def sign(cid: str, user: Doctor, db: DB):
     draft_from_consultation(db, c)
     if c.appointment_id:
         appt = db.get(Appointment, c.appointment_id)
-        appt.status = AppointmentStatus.completed
+        stamp(appt, AppointmentStatus.completed)
     # The message only says the summary is ready; the details are in the app or
     # portal, behind the patient's sign-in (spec 4.7).
     notify_patient(db, patient, "Your visit summary",

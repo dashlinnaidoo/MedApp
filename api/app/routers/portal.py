@@ -16,7 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit, booking, visit_types, waitlist
+from .. import audit, booking, visit_flow, visit_types, waitlist
 from .. import documents as docs
 from .. import results_catalogue as cat
 from ..billing import receipt, to_out
@@ -307,9 +307,7 @@ def self_check_in(appointment_id: str, patient: Me, db: DB):
     if appt.status not in (AppointmentStatus.booked, AppointmentStatus.confirmed,
                            AppointmentStatus.checked_in):
         raise HTTPException(409, "This appointment can't be checked in")
-    if appt.status != AppointmentStatus.checked_in:
-        appt.status = AppointmentStatus.checked_in
-        appt.checked_in_at = datetime.now(timezone.utc)
+    if visit_flow.check_in(db, appt):
         audit.record(db, practice_id=patient.practice_id, actor=f"patient:{patient.id}",
                      action="check_in", entity="appointment", entity_id=appt.id)
         db.commit()

@@ -34,6 +34,7 @@ WORDS = {
     ("appointment", "prep_form"): "Form filled in",
     ("appointment", "prep_consent"): "Agreed to the privacy notice",
     ("appointment", "prep_cost"): "Agreed to the cost",
+    ("appointment", "nurse_prep"): "Note for the nurse changed",
     ("appointment", "vitals_done"): "Finished with the nurse, waiting for the doctor",
     ("consultation", "create"): "Visit notes opened",
     ("consultation", "sign"): "Visit signed and finished",

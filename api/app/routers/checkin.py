@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit
+from .. import audit, visit_flow
 from ..db import get_db
 from ..models import Appointment, AppointmentStatus, Patient
 from ..realtime import hub
@@ -52,10 +52,9 @@ def check_in(body: CheckInIn, db: Annotated[Session, Depends(get_db)]):
     if appt is None:
         raise HTTPException(404, NOT_FOUND)
 
-    appt.status = AppointmentStatus.checked_in
-    appt.checked_in_at = datetime.now(timezone.utc)
-    audit.record(db, practice_id=appt.practice_id, actor="kiosk", action="check_in",
-                 entity="appointment", entity_id=appt.id)
+    if visit_flow.check_in(db, appt):
+        audit.record(db, practice_id=appt.practice_id, actor="kiosk", action="check_in",
+                     entity="appointment", entity_id=appt.id)
     db.commit()
     hub.notify(appt.practice_id, {"type": "queue.changed", "id": appt.id,
                                   "status": appt.status.value})
