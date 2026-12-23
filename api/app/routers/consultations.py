@@ -15,6 +15,7 @@ from ..consultation_save import (
     refuse_autosave_when_signed,
 )
 from ..db import get_db
+from ..follow_up import set_follow_up
 from ..models import (
     Appointment,
     AppointmentStatus,
@@ -188,7 +189,7 @@ def update(cid: str, body: ConsultationUpdate, user: Clinician, db: DB):
         changes["prescriptions"] = tidy_prescriptions(changes["prescriptions"] or [])
     if changes.get("sick_note_from"):
         changes["sick_note_from"] = body.sick_note_from
-    before, read = _snapshot(c), c.version
+    before, read, asked = _snapshot(c), c.version, (c.follow_up or "").strip()
     claim_version(db, c, version=read)  # holds the row, so what was read is what is changed
     keep_unsaved(db, c, before, user.id)
     c.version = read + 1
@@ -201,6 +202,8 @@ def update(cid: str, body: ConsultationUpdate, user: Clinician, db: DB):
                  entity="consultation", entity_id=c.id, detail={"fields": sorted(changes)})
     if c.status == ConsultationStatus.signed:
         draft_from_consultation(db, c, keep_lines="procedures" not in changes)
+        if (c.follow_up or "").strip() != asked:
+            set_follow_up(db, c, user.id)
     db.commit()
     return c
 
@@ -233,6 +236,7 @@ def sign(cid: str, user: Doctor, db: DB, body: SignIn | None = None):
         c.patient_summary = build_patient_summary(c)
     keep_unsaved(db, c, _snapshot(c))
     draft_from_consultation(db, c)
+    set_follow_up(db, c, user.id)
     if c.appointment_id:
         appt = db.get(Appointment, c.appointment_id)
         stamp(appt, AppointmentStatus.completed)

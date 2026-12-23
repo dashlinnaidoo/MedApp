@@ -1,6 +1,7 @@
 """What the screens send and get for arrival, waiting and the consultation."""
 
 from datetime import date, datetime
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -137,3 +138,43 @@ class ClinicalSummaryOut(BaseModel):
     results: list[SummaryResultOut]
     documents: list[DocumentOut]
     benefits: BenefitCheckOut | None
+
+
+# --- referral letters -------------------------------------------------------------
+
+
+class ReferralIn(BaseModel):
+    to_name: str = Field(min_length=1, max_length=200)
+    to_speciality: str = Field(default="", max_length=100)
+    reason: str = Field(default="", max_length=2000)
+    # Made up by the screen for each new letter, so a double tap makes one.
+    request_id: UUID | None = None
+
+
+class ReferralUpdate(BaseModel):
+    to_name: str | None = Field(default=None, min_length=1, max_length=200)
+    to_speciality: str | None = Field(default=None, max_length=100)
+    reason: str | None = Field(default=None, max_length=2000)
+    letter: str | None = Field(default=None, max_length=20000)
+
+
+class ReferralIssueIn(BaseModel):
+    # When to ask whether the patient has been seen.
+    follow_up_on: date | None = None
+
+
+class ReferralOut(ORM):
+    id: str
+    patient_id: str
+    consultation_id: str | None
+    to_name: str
+    to_speciality: str
+    reason: str
+    letter: str
+    status: str
+    issued_at: datetime | None
+    follow_up_on: date | None
+    created_at: datetime
+    practitioner_name: str = ""
+    practitioner_hpcsa_number: str | None = None
+    practitioner_qualification: str | None = None

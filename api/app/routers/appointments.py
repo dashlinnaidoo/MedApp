@@ -10,6 +10,7 @@ from ..activity import visit_activity
 from ..blockers import with_holding_up
 from ..calendar import calendar_url
 from ..db import get_db
+from ..follow_up import follow_up_booked
 from ..models import (
     Appointment,
     AppointmentStatus,
@@ -93,6 +94,7 @@ def create_appointment(db: Session, practice_id: str, patient: Patient, *,
         stamp(appt, AppointmentStatus.checked_in)
     db.add(appt)
     db.flush()
+    follow_up_booked(db, appt)
     if appt.source != BookingSource.walk_in:
         kept = replaces is not None and prepare.carry_over(db, replaces, appt)
         send_link = appt.source in SEND_LINK and not kept and prepare.can_get_link(db, patient)

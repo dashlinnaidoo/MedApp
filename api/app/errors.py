@@ -29,7 +29,7 @@ LABELS = {
     "sent_on": "Date sent", "paid_on": "Payment date", "paid_cents": "Amount paid",
     "covers_cents": "What the scheme covers",
     "copay_cents": "Co-payment", "approved_cents": "Approved amount", "follow_up_on": "Follow-up date",
-    "how_to_claim": "How to claim", "items": "List of claims",
+    "how_to_claim": "How to claim", "to_name": "Who the letter is to", "items": "List of claims",
 }
 
 
