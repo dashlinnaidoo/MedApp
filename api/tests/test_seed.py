@@ -41,5 +41,6 @@ def test_demo_data(tmp_path: Path):
                         "FROM appointments WHERE status = 'completed'").fetchall()
     assert len(waits) >= 10 and all(list(w) == sorted(w) for w in waits if None not in w)
     assert all(None not in w for w in waits if w[0])
-    assert con.execute("SELECT status, follow_up_on IS NOT NULL FROM referrals").fetchall() == [("issued", 1)] * 2
+    sent = con.execute("SELECT status, follow_up_on IS NOT NULL FROM referrals").fetchall()
+    assert sent == [("issued", 1)] * 2
     assert con.execute("SELECT COUNT(*) FROM appointments WHERE nurse_prep IS NOT NULL").fetchone()[0] >= 2
