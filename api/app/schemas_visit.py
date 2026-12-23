@@ -4,7 +4,8 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
-from .schemas import ORM, AppointmentOut
+from .claim_schemas import BenefitCheckOut
+from .schemas import ORM, AppointmentOut, DocumentOut, Prescription
 
 
 class StaffAppointmentOut(AppointmentOut):
@@ -95,3 +96,44 @@ class ArriveOut(BaseModel):
     # checked_in, already_here or choose
     state: str
     visits: list[ArriveVisitOut]
+
+
+# --- the consultation screen ------------------------------------------------------
+
+
+class PastVisitOut(BaseModel):
+    consultation_id: str
+    seen_on: datetime
+    doctor_name: str
+    reason: str
+    diagnoses: list[dict]
+
+
+class MedicineOut(BaseModel):
+    prescription: Prescription
+    prescribed_on: date
+    until: date | None
+    # current, past, or unknown when the script doesn't say for how long
+    state: str
+    doctor_name: str
+
+
+class SummaryResultOut(ORM):
+    id: str
+    kind: str
+    title: str
+    taken_on: date
+    finding: str
+    values: list[dict]
+    impression: str
+    reviewed_at: datetime | None
+
+
+class ClinicalSummaryOut(BaseModel):
+    allergies: list[str]
+    chronic_conditions: list[str]
+    visits: list[PastVisitOut]
+    medicines: list[MedicineOut]
+    results: list[SummaryResultOut]
+    documents: list[DocumentOut]
+    benefits: BenefitCheckOut | None
