@@ -116,6 +116,8 @@ class StaffUser(Base):
     role: Mapped[Role] = mapped_column(Enum(Role))
     password_hash: Mapped[str] = mapped_column(String(100))
     mfa_secret: Mapped[str | None] = mapped_column(String(64))
+    # Being set up. It becomes mfa_secret once a first code from it is right.
+    mfa_pending_secret: Mapped[str | None] = mapped_column(String(64))
     # HPCSA (or SANC for nurses) registration number and qualification. Prescriptions
     # (Medicines Act reg 33) and medical certificates (HPCSA rule 16) must show both.
     hpcsa_number: Mapped[str | None] = mapped_column(String(20))
@@ -1008,3 +1010,14 @@ class ExpectedResult(Base):
     result_id: Mapped[str | None] = mapped_column(ForeignKey("patient_results.id"))
     created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
+
+
+class Attempt(Base):
+    """One try at a password, a code or a check-in (see ``limits``). There is no
+    practice yet at that point, and the key is a fingerprint, not a name."""
+
+    __tablename__ = "attempts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(String(200), index=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime())

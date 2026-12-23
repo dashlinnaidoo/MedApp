@@ -65,6 +65,8 @@ def send_push(tokens: list[str], title: str, body: str, data: dict | None = None
     if not tokens:
         return result
     if get_settings().push_provider == "console":
+        if not get_settings().is_demo:
+            return result  # nothing was sent, and a sign-in code must not end up in the log
         print(f"[push -> {len(tokens)} device(s)] {title}: {body}", flush=True)
         return PushResult(ok=True)
     for i in range(0, len(tokens), EXPO_BATCH):
@@ -168,7 +170,7 @@ def _hand_over(msg: OutboundMessage, channel: ContactChannel, to: str | None) ->
     msg.channel, msg.to = channel, to
     if channel == ContactChannel.in_person or not to:
         msg.status = "print_at_reception"
-    elif get_settings().sms_provider == "console":
+    elif get_settings().shows_codes:
         # Development: print instead of sending, so sign-in codes show in the API terminal.
         print(f"[{channel.value} -> {to}] {msg.body}", flush=True)
         msg.status = "sent"

@@ -5,7 +5,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import jobs
+from . import jobs, startup
 from .config import get_settings
 from .db import engine, prepare_sqlite
 from .errors import validation_handler
@@ -23,6 +23,7 @@ from .routers import (
     conversations,
     documents,
     messages,
+    mfa,
     patients,
     portal,
     practice_answers,
@@ -45,6 +46,7 @@ LAN_ORIGINS = (r"^https?://(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    startup.check()
     # Quick-look mode with SQLite creates tables automatically. PostgreSQL
     # databases are managed by Alembic migrations: `alembic upgrade head`.
     if engine.url.get_backend_name() == "sqlite":
@@ -75,8 +77,7 @@ app.add_middleware(
 
 for r in (auth, staff, patients, appointments, checkin, consultations, billing, documents, results, signup,
           portal, visits, tasks, messages, claims, booking_setup, waitlist, prepare, readiness, conversations,
-          practice_answers, visit_flow, arrival, clinical_summary,
-          referrals):
+          practice_answers, visit_flow, arrival, clinical_summary, referrals, mfa):
     app.include_router(r.router)
 app.include_router(conversations.portal_router)
 

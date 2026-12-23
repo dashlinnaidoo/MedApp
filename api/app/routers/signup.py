@@ -17,12 +17,12 @@ from typing import Annotated
 
 import bcrypt
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit
+from .. import audit, limits
 from .. import documents as docs
 from ..config import get_settings
 from ..db import get_db
@@ -62,10 +62,11 @@ def _mobile(raw: str) -> str:
 
 
 @router.post("/request-code", status_code=202, response_model=CodeRequestOut)
-def request_code(body: OtpRequestIn, db: DB):
+def request_code(body: OtpRequestIn, request: Request, db: DB):
     if db.get(Practice, body.practice_id) is None:
         raise HTTPException(404, "Practice not found")
     mobile = _mobile(body.mobile_number)
+    limits.ask_for_code(db, "sign-up", mobile, request)
     code = portal.generate_code()
     db.add(SignupCode(practice_id=body.practice_id, mobile_number=mobile,
                       code_hash=bcrypt.hashpw(code.encode(), bcrypt.gensalt()).decode(),
@@ -75,7 +76,7 @@ def request_code(body: OtpRequestIn, db: DB):
     send_sms(db, stub, mobile, f"Your MediFlow code is {code}. It expires in 10 minutes.")
     db.commit()
     out = CodeRequestOut(detail="We've sent a code to your phone.")
-    if get_settings().sms_provider == "console":
+    if get_settings().shows_codes:
         out.dev_code = code
     return out
 
@@ -88,8 +89,9 @@ def _signup_token(rec: SignupCode) -> str:
 
 
 @router.post("/verify", response_model=SignupVerifyOut)
-def verify(body: OtpVerifyIn, db: DB):
+def verify(body: OtpVerifyIn, request: Request, db: DB):
     mobile = _mobile(body.mobile_number)
+    attempt = limits.CodeTry(db, "sign-up", mobile, request)
     err = HTTPException(status.HTTP_401_UNAUTHORIZED, "Code is wrong or has expired")
     rec = db.scalars(select(SignupCode).where(
         SignupCode.practice_id == body.practice_id, SignupCode.mobile_number == mobile,
@@ -106,6 +108,7 @@ def verify(body: OtpVerifyIn, db: DB):
     rec.verified_at = datetime.now(timezone.utc)
     existing = _main_member(db, body.practice_id, mobile)
     db.commit()
+    attempt.succeeded()
     if existing is not None:
         return SignupVerifyOut(existing=True, access_token=portal._patient_token(existing))
     return SignupVerifyOut(existing=False, signup_token=_signup_token(rec))

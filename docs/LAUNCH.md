@@ -4,10 +4,49 @@
 - [ ] Register the practice/company's Information Officer with the Information Regulator (POPIA).
 - [ ] Sign operator (data processing) agreements with every vendor: cloud host, SMS, WhatsApp, payments.
 - [x] Alembic migrations (`api/migrations`); the API container runs them on start.
-- [ ] Turn on PostgreSQL row-level security on `practice_id`.
-- [ ] Make MFA compulsory for staff; consider a managed identity provider.
-- [ ] Rate-limit the kiosk check-in and patient sign-in endpoints.
-- [ ] Independent penetration test and a legal / clinical governance review.
+- [x] Two-step sign-in for staff, required when `REQUIRE_STAFF_MFA=true`.
+- [x] Limits on guessing passwords, sign-in codes and check-in details.
+- [ ] Set the production settings below.
+- [ ] **Still open:** turn on PostgreSQL row-level security on `practice_id`. Today only the API's own
+  queries keep practices apart.
+- [ ] **Still open:** an independent penetration test, and a legal / clinical governance review.
+- [ ] **Still open:** an SMS provider (section 5). Without one, a patient who doesn't have the app can't
+  get a sign-in code in production.
+- [ ] **Still open:** authenticator keys are stored as plain text in the database, so encrypt the disk and
+  limit who can read backups.
+- [ ] **Still open:** how long the answer to "send me a code" takes can hint at whether a number belongs to
+  a patient, because a real code takes longer to send. Ask the penetration tester to look at it.
+- [ ] Consider a managed identity provider.
+
+### Production settings
+Set `ENVIRONMENT=production`. The API then refuses to start, and says what to change, unless:
+
+| Setting | Needed |
+|---|---|
+| `JWT_SECRET` | A long random secret of your own, 32 characters or more |
+| `DATABASE_URL` | PostgreSQL, not SQLite |
+| `CORS_ALLOW_LAN` | `false`, with the website's https address in `CORS_ORIGINS` |
+| `REQUIRE_STAFF_MFA` | `true` |
+
+Use it for staging too. Sign-in codes are then never shown on screen or written to the log, and the demo
+people can't be added.
+
+Also set `TRUSTED_PROXIES` to the number of load balancers or proxies in front of the API (usually `1` on AWS
+or Azure). With `0`, everybody seems to come from the load balancer's address and shares one limit. With a
+number that is too high, visitors can pretend to be at another address. Start uvicorn with
+`--no-proxy-headers`, as the Dockerfile does.
+
+### Guessing limits
+| What | Limit |
+|---|---|
+| Staff sign-in | 5 wrong tries for an account and 50 for an internet address in 15 minutes. An address the account signed in from in the last 30 days has 5 tries of its own, so a stranger can't lock reception out |
+| Asking for a patient code | 3 in 15 minutes and 10 a day for a number |
+| Typing a patient code | 5 tries for a code, 15 in 15 minutes for a number |
+| Kiosk check-in | 10 wrong in 5 minutes for an internet address |
+
+Someone who lost their phone asks the practice manager, who presses **Reset two-step sign-in** under *Practice
+and staff*. If the only manager lost theirs, check who is asking and run
+`python -m app.reset_mfa their@email` on the server.
 
 ## 2. Hosting (South African region)
 Recommended: **AWS Cape Town (af-south-1)** or **Azure South Africa North (Johannesburg)**.

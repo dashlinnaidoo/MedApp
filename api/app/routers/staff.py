@@ -1,7 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 
-import pyotp
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -19,7 +18,6 @@ from ..schemas import (
     DeviceIn,
     HolidayOut,
     HolidayWorkIn,
-    MfaSetupOut,
     PracticeIn,
     PractitionerOut,
     ScheduleBlock,
@@ -88,17 +86,6 @@ def update_staff(staff_id: str, body: StaffUpdate, user: Manager, db: DB):
                  entity="staff", entity_id=u.id, detail=body.model_dump(exclude_unset=True, mode="json"))
     db.commit()
     return _out(u)
-
-
-@router.post("/auth/mfa/setup", response_model=MfaSetupOut, tags=["staff auth"])
-def setup_mfa(user: Anyone, db: DB):
-    """Turn on authenticator-app MFA for the signed-in staff member. Scan the
-    returned URI as a QR code in Google Authenticator / Microsoft Authenticator."""
-    secret = pyotp.random_base32()
-    user.mfa_secret = secret
-    db.commit()
-    uri = pyotp.TOTP(secret).provisioning_uri(name=user.email, issuer_name="MediFlow Practice")
-    return MfaSetupOut(secret=secret, otpauth_uri=uri)
 
 
 @router.post("/staff-devices", status_code=204)

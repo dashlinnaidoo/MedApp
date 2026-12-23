@@ -20,7 +20,8 @@ export default function StaffLogin() {
         body: JSON.stringify({ email, password, mfa_code: mfa || null }),
       }, null);
       setToken(access_token);
-      const me = await api<{ role: string }>("/auth/me");
+      const me = await api<{ role: string; must_set_up_mfa?: boolean }>("/auth/me");
+      if (me.must_set_up_mfa) { router.push("/two-step"); return; }
       // Billing staff start on billing; everyone else on today's list.
       router.push(me.role === "billing_admin" ? "/billing" : "/reception");
     } catch (err) {
@@ -47,9 +48,9 @@ export default function StaffLogin() {
           <input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
           <label htmlFor="password">Password</label>
           <input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          <label htmlFor="mfa">Authenticator code <span className="muted" style={{ fontWeight: 400 }}>(only if you turned it on)</span></label>
-          <input id="mfa" inputMode="numeric" value={mfa} onChange={(e) => setMfa(e.target.value)} />
-          {error && <p className="error">{error}</p>}
+          <label htmlFor="mfa">Authenticator code <span className="muted" style={{ fontWeight: 400 }}>(if you use two-step sign-in)</span></label>
+          <input id="mfa" inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={mfa} onChange={(e) => setMfa(e.target.value)} />
+          {error && <p className="error" role="alert">{error}</p>}
           <p><button type="submit" style={{ width: "100%" }}>Sign in</button></p>
         </form>
       </section>

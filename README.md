@@ -112,7 +112,8 @@ Phase 2 adds.
   and qualification, which print on prescriptions and medical certificates as South African law requires
 - Kinds of visit, the forms patients fill in beforehand, and the documents each medical aid asks for
 - Add and deactivate staff, set roles and any doctor's calendar, and close the whole practice for a day
-- Authenticator-app MFA for any staff member
+- Two-step sign-in with an authenticator app for any staff member, which the practice can require. The manager can
+  reset it for a colleague who lost their phone
 
 **Phone app** starts by asking "patient" or "doctor or nurse"
 - Doctors and nurses: today's appointments, the live waiting room, patient summaries with
