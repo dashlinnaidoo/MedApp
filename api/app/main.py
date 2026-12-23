@@ -12,6 +12,7 @@ from .errors import validation_handler
 from .realtime import hub
 from .routers import (
     appointments,
+    arrival,
     auth,
     billing,
     booking_setup,
@@ -72,7 +73,7 @@ app.add_middleware(
 
 for r in (auth, staff, patients, appointments, checkin, consultations, billing, documents, results, signup,
           portal, visits, tasks, messages, claims, booking_setup, waitlist, prepare, readiness, conversations,
-          practice_answers, visit_flow):
+          practice_answers, visit_flow, arrival):
     app.include_router(r.router)
 app.include_router(conversations.portal_router)
 

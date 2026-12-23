@@ -1,6 +1,6 @@
 """What the screens send and get for arrival, waiting and the consultation."""
 
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
@@ -38,3 +38,35 @@ class WaitingReportOut(BaseModel):
     doctor: WaitStats
     by_doctor: list[WaitRow]
     by_hour: list[WaitRow]
+
+
+# --- the check-in poster --------------------------------------------------------
+
+
+class PosterOut(BaseModel):
+    practice_name: str
+    url: str
+    # The picture: one SVG path in a square of ``size`` units, white border included.
+    size: int
+    path: str
+
+
+class ArriveIn(BaseModel):
+    code: str = Field(max_length=60)
+    # Which visit, when the family has more than one today.
+    appointment_id: str | None = None
+
+
+class ArriveVisitOut(BaseModel):
+    appointment_id: str
+    patient_name: str
+    starts_at: datetime
+    consultation_type: str
+    practitioner_name: str
+    here: bool
+
+
+class ArriveOut(BaseModel):
+    # checked_in, already_here or choose
+    state: str
+    visits: list[ArriveVisitOut]
