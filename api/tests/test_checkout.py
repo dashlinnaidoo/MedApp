@@ -3,8 +3,8 @@
 
 from datetime import timedelta
 
-from app.models import Appointment, AuditLog, Patient, StaffUser, VisitType
 from app.claims import local_day
+from app.models import Appointment, AuditLog, Patient, StaffUser, VisitType
 
 from .checkout_kit import amend, approved, change, checkout, h, invoice, pay, signed  # noqa: F401
 from .claims_kit import answer, claim_of, post

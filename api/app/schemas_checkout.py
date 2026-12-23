@@ -3,10 +3,10 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .claim_schemas import ReceiptOut, ReceiptPracticeOut
-from .schemas import ORM, InvoiceLineOut
+from .schemas import ORM, FormError, InvoiceLineOut
 
 
 class BookAgainOut(BaseModel):
@@ -151,3 +151,99 @@ class OpenedDocumentOut(BaseModel):
 
     document: VisitDocumentOut | None = None
     receipt: ReceiptOut | None = None
+
+
+# --- repeat prescriptions -------------------------------------------------------
+
+
+class RepeatMedicineOut(BaseModel):
+    visit_id: str
+    patient_id: str
+    patient_name: str
+    medicine: str
+    line: str
+    doctor_name: str
+    prescribed_on: datetime
+    repeats_left: int
+    # A request is waiting for the doctor.
+    asked: bool
+
+
+class MyRepeatOut(BaseModel):
+    id: str
+    patient_name: str
+    medicine: str
+    asked_at: datetime
+    # requested, approved, declined, visit
+    status: str
+    # From the doctor.
+    message: str
+    decided_at: datetime | None
+    # The visit it came from, and the new prescription.
+    visit_id: str
+    new_visit_id: str | None
+
+
+class MyRepeatsOut(BaseModel):
+    medicines: list[RepeatMedicineOut]
+    requests: list[MyRepeatOut]
+
+
+class RepeatIn(BaseModel):
+    visit_id: str
+    medicine: str = Field(min_length=1, max_length=300)
+    note: str = Field(default="", max_length=500)
+
+
+class PastVisitOut(BaseModel):
+    seen_on: datetime
+    doctor_name: str
+    diagnoses: list[str]
+    medicines: list[str]
+    repeat: bool
+
+
+class RepeatOut(BaseModel):
+    """A request as the doctor sees it."""
+
+    id: str
+    status: str
+    patient_id: str
+    patient_name: str
+    date_of_birth: date
+    asked_by_name: str
+    asked_at: datetime
+    note: str
+    line: str
+    instructions: str
+    prescribed_on: datetime
+    prescribed_by: str
+    repeats_left: int
+    warnings: list[str]
+    allergies: list[str]
+    chronic_conditions: list[str]
+    history: list[PastVisitOut]
+    decided_by_name: str
+    decided_at: datetime | None
+    message: str
+    new_visit_id: str | None
+
+
+class RepeatApproveIn(BaseModel):
+    # The doctor has read the warnings.
+    confirm: bool = False
+
+
+class RepeatVisitIn(BaseModel):
+    message: str = Field(default="", max_length=500)
+
+
+class RepeatDeclineIn(BaseModel):
+    message: str = Field(max_length=500)
+
+    @field_validator("message")
+    @classmethod
+    def _says_something(cls, v: str) -> str:
+        if len(v.strip()) < 3:
+            raise FormError("Write a short message for the patient.")
+        return v

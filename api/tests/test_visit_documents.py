@@ -72,7 +72,8 @@ def test_prescription_is_a_copy_with_the_day_it_was_issued(client, h):
     c = signed(client, h)
     d = document(client, h, c, "prescription")
     assert d["prescription"]["is_copy"] is True and d["issued_on"] == c["signed_at"]
-    assert d["prescription"]["lines"][0]["medicine"] == "Amlodipine 5mg" and d["patient"]["address"] == "1 Oak Road"
+    assert d["prescription"]["lines"][0]["medicine"] == "Amlodipine 5mg"
+    assert d["patient"]["address"] == "1 Oak Road"
     assert "I10" not in json.dumps(d)
 
 
