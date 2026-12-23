@@ -101,6 +101,21 @@ def awaiting_medical_aid(inv: Invoice) -> int:
     return max(0, min(total_cents(inv) - paid_cents(inv), claimed - aid_paid_cents(inv)))
 
 
+def to_be_claimed(inv: Invoice) -> int:
+    """The unpaid part of an approved invoice that the practice still has to claim."""
+    if inv.status != InvoiceStatus.approved or inv.claim_status != "not_submitted":
+        return 0
+    claim = min(inv.medical_aid_estimate_cents, total_cents(inv))
+    return max(0, min(total_cents(inv) - paid_cents(inv), claim - aid_paid_cents(inv)))
+
+
+def owed_now(inv: Invoice) -> int:
+    """What the patient should pay today: nothing that a medical aid may still pay."""
+    if inv.status != InvoiceStatus.approved:
+        return 0
+    return max(0, total_cents(inv) - paid_cents(inv) - awaiting_medical_aid(inv) - to_be_claimed(inv))
+
+
 def total_cents(inv: Invoice) -> int:
     return sum(line.quantity * line.unit_cents for line in inv.lines)
 
@@ -130,7 +145,8 @@ def to_out(db: Session, inv: Invoice) -> InvoiceOut:
         balance_cents=0 if inv.status == InvoiceStatus.void else total - paid,
         medical_aid_estimate_cents=min(inv.medical_aid_estimate_cents, total),
         patient_estimate_cents=max(total - inv.medical_aid_estimate_cents, 0),
-        awaiting_medical_aid_cents=awaiting_medical_aid(inv), estimate_basis=split_basis(db, inv),
+        awaiting_medical_aid_cents=awaiting_medical_aid(inv), to_send_medical_aid_cents=to_be_claimed(inv),
+        estimate_basis=split_basis(db, inv),
         claim_status=inv.claim_status, claim_note=inv.claim_note,
         service_date=(served := service_date(db, inv)), claim_deadline=add_months(served, 4),
         created_at=inv.created_at,

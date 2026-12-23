@@ -172,8 +172,12 @@ def update(cid: str, body: ConsultationUpdate, user: Clinician, db: DB):
         changes["prescriptions"] = tidy_prescriptions(changes["prescriptions"] or [])
     if changes.get("sick_note_from"):
         changes["sick_note_from"] = body.sick_note_from
+    # A summary the app wrote follows the changes. One the doctor wrote is only changed by the doctor.
+    own_words = (c.patient_summary or "") != build_patient_summary(c)
     for k, v in changes.items():
         setattr(c, k, v)
+    if c.status == ConsultationStatus.signed and "patient_summary" not in changes and not own_words:
+        c.patient_summary = build_patient_summary(c)
     c.version += 1
     db.add(ConsultationVersion(consultation_id=c.id, version=c.version, snapshot=_snapshot(c),
                                edited_by=user.id, reason=body.amendment_reason))

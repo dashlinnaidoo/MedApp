@@ -1,0 +1,153 @@
+"""What patients and staff see after a visit: checkout, documents, repeats, expected results."""
+
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from .claim_schemas import ReceiptOut, ReceiptPracticeOut
+from .schemas import ORM, InvoiceLineOut
+
+
+class BookAgainOut(BaseModel):
+    """What to fill in when the patient books from here."""
+
+    patient_id: str
+    practitioner_id: str | None
+    visit_type: str | None
+    day: date | None
+
+
+class BillOut(BaseModel):
+    # being_prepared, ready, no_charge, cancelled, other_account
+    state: str
+    number: str = ""
+    total_cents: int = 0
+    # Approved, but the practice hasn't sent the claim yet.
+    to_send_cents: int = 0
+    with_medical_aid_cents: int = 0
+    paid_cents: int = 0
+    owed_cents: int = 0
+    claim_status: str = ""
+
+
+class MedicineOut(BaseModel):
+    medicine: str
+    line: str
+    instructions: str
+    repeats: int
+
+
+class CheckoutDocumentOut(BaseModel):
+    # invoice, prescription, certificate, receipt, or scan (a paper the practice scanned at this visit)
+    kind: str
+    # The visit; the payment for a receipt; the document for a scan.
+    id: str
+    title: str
+
+
+class FollowUpOut(BaseModel):
+    text: str
+    due: date | None
+    booked_for: datetime | None
+    # Empty when there is nothing to book.
+    book: BookAgainOut | None
+
+
+class CheckoutOut(BaseModel):
+    id: str
+    # visit, or repeat (a repeat prescription, without a visit)
+    kind: str
+    patient_id: str
+    patient_name: str
+    doctor_name: str
+    seen_on: datetime
+    # When the doctor last changed something the patient sees.
+    updated_at: datetime | None
+    summary: str
+    medicines: list[MedicineOut]
+    documents: list[CheckoutDocumentOut]
+    follow_up: FollowUpOut | None
+    bill: BillOut
+
+
+# --- documents ----------------------------------------------------------------
+
+DocumentKindName = Literal["invoice", "prescription", "certificate", "receipt"]
+
+
+class DocumentLinkIn(BaseModel):
+    kind: DocumentKindName
+    id: str
+
+
+class DocumentLinkOut(BaseModel):
+    # On the practice website. The part after # isn't sent to the web server.
+    path: str
+    expires_at: datetime
+
+
+class DocumentOpenIn(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+
+
+class DocumentPatientOut(ORM):
+    first_name: str
+    last_name: str
+    date_of_birth: date
+    id_number: str | None
+    sex: str | None
+    address: str | None
+
+
+class PrescriptionOut(BaseModel):
+    lines: list[dict]
+    allergies: list[str]
+    # Printed by the patient, so a pharmacy can see it isn't the original.
+    is_copy: bool = True
+
+
+class CertificateOut(BaseModel):
+    """HPCSA ethical rule 16."""
+
+    examined_at: datetime
+    fitness: str
+    days: int
+    first_day: date
+    last_day: date
+    # Only when the patient agreed. Otherwise the server doesn't send it at all.
+    illness: str | None
+
+
+class PatientInvoiceOut(BaseModel):
+    number: str
+    account_holder_name: str
+    medical_aid: str
+    service_date: date
+    icd10_codes: list[str]
+    lines: list[InvoiceLineOut]
+    total_cents: int
+    paid_cents: int
+    to_send_cents: int
+    with_medical_aid_cents: int
+    owed_cents: int
+
+
+class VisitDocumentOut(BaseModel):
+    kind: DocumentKindName
+    practice: ReceiptPracticeOut
+    patient: DocumentPatientOut
+    doctor_name: str
+    doctor_qualification: str | None
+    doctor_hpcsa_number: str | None
+    issued_on: datetime
+    prescription: PrescriptionOut | None = None
+    certificate: CertificateOut | None = None
+    invoice: PatientInvoiceOut | None = None
+
+
+class OpenedDocumentOut(BaseModel):
+    """One of the two, depending on what the link was for."""
+
+    document: VisitDocumentOut | None = None
+    receipt: ReceiptOut | None = None

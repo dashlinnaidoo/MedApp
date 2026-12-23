@@ -663,6 +663,8 @@ def _account(db: Session, patient: Patient) -> Answer:
     )
     if s.awaiting_medical_aid_cents > 0:
         body += f" {_rands(s.awaiting_medical_aid_cents)} is waiting for an answer from your medical aid."
+    if s.to_send_medical_aid_cents > 0:
+        body += f" {_rands(s.to_send_medical_aid_cents)} is to be sent to your medical aid."
     return Answer(body, action="statement", topic="account")
 
 
