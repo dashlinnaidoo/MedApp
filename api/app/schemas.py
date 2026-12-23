@@ -428,6 +428,20 @@ class ConsultationUpdate(BaseModel):
     procedures_note: str | None = None
     # Required when changing a signed consultation.
     amendment_reason: str | None = None
+    # The version the screen started from. An older one is refused, so nothing newer is lost.
+    base_version: int | None = None
+    # The screen saved by itself while somebody typed.
+    autosave: bool = False
+
+    @model_validator(mode="after")
+    def _autosave_says_from_what(self):
+        if self.autosave and self.base_version is None:
+            raise FormError("Reload this page to keep saving.")
+        return self
+
+
+class SignIn(BaseModel):
+    base_version: int | None = None
 
 
 class ConsultationOut(ORM):
