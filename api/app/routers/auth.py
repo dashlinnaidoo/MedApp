@@ -7,8 +7,15 @@ from sqlalchemy.orm import Session
 from .. import limits
 from ..db import get_db
 from ..models import StaffUser
-from ..schemas import LoginIn, StaffOut, TokenOut
-from ..security import NO_ONES_PASSWORD, create_access_token, current_user, verify_mfa, verify_password
+from ..schemas import LoginIn, MeOut, TokenOut
+from ..security import (
+    NO_ONES_PASSWORD,
+    create_access_token,
+    must_set_up_mfa,
+    signed_in,
+    verify_mfa,
+    verify_password,
+)
 
 router = APIRouter(prefix="/auth", tags=["staff auth"])
 
@@ -32,6 +39,8 @@ def login(body: LoginIn, request: Request, db: Annotated[Session, Depends(get_db
     return TokenOut(access_token=create_access_token(user))
 
 
-@router.get("/me", response_model=StaffOut)
-def me(user: Annotated[StaffUser, Depends(current_user)]):
-    return user
+@router.get("/me", response_model=MeOut)
+def me(user: Annotated[StaffUser, Depends(signed_in)]):
+    out = MeOut.model_validate(user)
+    out.mfa_enabled, out.must_set_up_mfa = bool(user.mfa_secret), must_set_up_mfa(user)
+    return out

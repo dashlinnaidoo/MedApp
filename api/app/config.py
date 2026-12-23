@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     # Used to work out what "today" means for the queue and kiosk.
     practice_timezone: str = "Africa/Johannesburg"
 
+    # Staff must sign in with an authenticator app as well as a password. Someone who
+    # doesn't have it yet can sign in, but only to set it up. Off, it is their choice.
+    require_staff_mfa: bool = False
     # How many proxies or load balancers stand between visitors and this API and
     # add to X-Forwarded-For. 0: that header is ignored, since anyone can send it.
     # Set this when there is one, or everybody seems to come from one address.
